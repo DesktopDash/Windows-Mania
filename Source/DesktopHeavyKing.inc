@@ -2,7 +2,7 @@
 static int kingCenter,kingFloor,kingStarter,kingCount,kingAge,kingJump[DESKTOP_ACTOR_COUNT];
 void Desktop_KingChain(EntityKingClaw*c){if(!ready||boss.kind!=25)return;int top=wy(mainMonitor.top);Vector2 pos=c->chainPos[0];for(pos.y-=fixed(16);pos.y>=fixed(top);pos.y-=fixed(16))RSDK.DrawSprite(&c->chainAnimator,&pos,false);}
 int Desktop_HeavyKingActive(void){return ready&&boss.kind==25;}
-static int kingEntity(Entity*e){return Desktop_HeavyKingActive()&&e&&e->classID&&((HeavyKing&&e->classID==HeavyKing->classID)||(KingClaw&&e->classID==KingClaw->classID)||(HPZEmerald&&e->classID==HPZEmerald->classID)||(KingAttack&&e->classID==KingAttack->classID)||(Button&&e->classID==Button->classID&&RSDK.GetEntitySlot(e)==kingStarter));}
+static int kingEntity(Entity*e){return chaosSame(e)&&Desktop_HeavyKingActive()&&e&&e->classID&&((HeavyKing&&e->classID==HeavyKing->classID)||(KingClaw&&e->classID==KingClaw->classID)||(HPZEmerald&&e->classID==HPZEmerald->classID)||(KingAttack&&e->classID==KingAttack->classID)||(Button&&e->classID==Button->classID&&RSDK.GetEntitySlot(e)==kingStarter));}
 static void kingClear(void){if(bossArena)bossArena(0,NULL);if(HeavyKing)RSDK.StopSfx(HeavyKing->sfxTwinCharge);if(KingAttack)RSDK.StopSfx(KingAttack->sfxElecPulse);if(KingClaw)KingClaw->active=ACTIVE_NORMAL;}
 static void kingShift(int dx,int dy){
  kingCenter+=dx>>16;kingFloor+=dy>>16;arenaLockLeft+=dx>>16;arenaLockRight+=dx>>16;arenaLockTop+=dy>>16;arenaLockBottom+=dy>>16;int d[]={dx>>16,dy>>16};if(bossArena)bossArena(2,d);

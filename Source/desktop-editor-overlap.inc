@@ -8,8 +8,8 @@ static void rebuildOverlapHeads(){
  for(int i=0;i<4096;i++){auto&n=world.overlaps[i];if(n.owner&&n.cell<16384&&!linked[i+1])overlapHeads[n.flags&1][n.cell]=i+1;}
 }
 template<class F>static void eachCellTile(int layer,int cell,F f){
- rebuildOverlapHeads();if(world.tiles[layer][cell]!=65535&&!f(world.tiles[layer][cell],world.act[layer][cell],world.owner[layer][cell],world.hidden[layer][cell]))return;
- for(int i=overlapHeads[layer][cell],steps=0;i&&i<=4096&&steps++<4096;){auto&n=world.overlaps[i-1];if(!n.owner||n.cell!=cell||(n.flags&1)!=layer)break;if(!f(n.tile,n.act,n.owner,(n.flags>>1)&1))return;i=n.next;}
+ rebuildOverlapHeads();if(world.tiles[layer][cell]!=65535&&!editorRuntimeMissing.count(runtimeTileKey(layer,cell,world.owner[layer][cell]))&&!f(world.tiles[layer][cell],world.act[layer][cell],world.owner[layer][cell],world.hidden[layer][cell]))return;
+ for(int i=overlapHeads[layer][cell],steps=0;i&&i<=4096&&steps++<4096;){auto&n=world.overlaps[i-1];if(!n.owner||n.cell!=cell||(n.flags&1)!=layer)break;if(!editorRuntimeMissing.count(runtimeTileKey(layer,cell,n.owner))&&!f(n.tile,n.act,n.owner,(n.flags>>1)&1))return;i=n.next;}
 }
 static bool placeCellTile(int layer,int cell,uint16 tile,uint8 act,uint16 owner,uint8 hidden){
  rebuildOverlapHeads();if(world.tiles[layer][cell]!=65535){int free=-1;for(int i=0;i<4096;i++)if(!world.overlaps[i].owner){free=i;break;}if(free<0)return false;

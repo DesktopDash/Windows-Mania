@@ -45,7 +45,7 @@ static int spawnJumpPath(SpawnGround*a,SpawnGround*b,double jump,double gravity,
 static void reachableSpawnGrounds(void){
     spawnGroundCount=0;EntityPlayer*p=player();int plane=p->collisionPlane;
     for(int x=24;x<worldW-24;x+=16){
-        int floor=worldH;for(int n=0;n<surfaceCount;n++){Surface*w=&surfaces[n];if(w->taskbar&&x>=w->l&&x<=w->rgt)floor=MIN(floor,w->t);}addSpawnGround(x,floor,0,-1);
+        int floor=displayDesktopFloorAt(x,0,worldH,NULL,NULL);for(int n=0;n<surfaceCount;n++){Surface*w=&surfaces[n];if(w->taskbar&&displayTaskbarSolid(&w->r)&&x>=w->l&&x<=w->rgt&&(floor<0||w->t<floor))floor=w->t;}if(floor>=0)addSpawnGround(x,floor,0,-1);
         if(editorFloor){int from=0,height,angle;for(int layer=0;layer<16&&from<worldH;layer++){if(!editorFloor(x,from,worldH,plane,&height,&angle))break;addSpawnGround(x,height,angle,-2);from=height+8;}}
     }
     for(int n=0;n<surfaceCount;n++){Surface*w=&surfaces[n];if(w->taskbar)continue;for(int x=MAX(24,w->l+16);x<MIN(worldW-24,w->rgt-16);x+=16)addSpawnGround(x,w->t,0,n);}

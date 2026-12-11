@@ -1,6 +1,6 @@
 // Standalone Plus finale. The existing pre-Plus chase remains independent.
 static int gigaRecover[DESKTOP_ACTOR_COUNT];static int gigaMetalSlot,gigaFlash,gigaSlow,gigaWallReady[DESKTOP_ACTOR_COUNT],gigaWallPrevious[DESKTOP_ACTOR_COUNT],gigaArenaWidth,gigaTransformStartY;static long long gigaWall,gigaVirtual[DESKTOP_ACTOR_COUNT];
-static int gigaEntity(Entity*e){return boss.kind==17&&e&&e->classID&&((GigaMetal&&e->classID==GigaMetal->classID)||(PhantomRuby&&e->classID==PhantomRuby->classID)||(MSBomb&&e->classID==MSBomb->classID)||(MetalSonic&&e->classID==MetalSonic->classID));}
+static int gigaEntity(Entity*e){return chaosSame(e)&&boss.kind==17&&e&&e->classID&&((GigaMetal&&e->classID==GigaMetal->classID)||(PhantomRuby&&e->classID==PhantomRuby->classID)||(MSBomb&&e->classID==MSBomb->classID)||(MetalSonic&&e->classID==MetalSonic->classID));}
 static void gigaClear(void){Zone->autoScrollSpeed=0;gigaFlash=gigaSlow=0;memset(gigaRecover,0,sizeof(gigaRecover));memset(gigaWallReady,0,sizeof(gigaWallReady));if(GigaMetal){GigaMetal->invincibleTimer=0;GigaMetal->explodeTimer=0;}}
 static void gigaShift(int dx,int dy){gigaTransformStartY+=dy;
  for(int s=RESERVE_ENTITY_COUNT;s<ENTITY_COUNT;s++){Entity*e=RSDK_GET_ENTITY_GEN(s);if(!gigaEntity(e))continue;e->position.x+=dx;e->position.y+=dy;
@@ -47,7 +47,7 @@ int Desktop_GigaUpdate(EntityGigaMetal*h){
 int Desktop_GigaDefeat(EntityGigaMetal*h){
  if(!ready||boss.kind!=17)return 0;if(GigaMetal->explodeTimer<240)return 0;
  Vector2 pos=h->position;EntityMetalSonic*m=RSDK_GET_ENTITY(gigaMetalSlot,MetalSonic);m->position=(Vector2){pos.x-fixed(16),pos.y-fixed(32)};m->active=ACTIVE_NORMAL;m->visible=true;m->velocity=(Vector2){0,-fixed(4)};m->state=StateMachine_None;RSDK.SetSpriteAnimation(MetalSonic->aniFrames,MS_ANI_DEFEATED,&m->metalSonicAnimator,true,0);
- foreach_active(GigaMetal,part){destroyEntity(part);}
+ foreach_active(GigaMetal,part){if(chaosSame((Entity*)part))destroyEntity(part);}
  for(int n=0;n<64;n++)CREATE_ENTITY(GigaMetal,INT_TO_VOID(GIGAMETAL_SHARD),pos.x+RSDK.Rand(-fixed(96),fixed(64)),pos.y+RSDK.Rand(-fixed(96),fixed(96)));
  destroyEntity(RSDK_GET_ENTITY_GEN(boss.base+3));GigaMetal->explodeTimer=0;Zone->autoScrollSpeed=0;boss.phase=2;gigaFlash=16;RSDK.PlaySfx(MetalSonic->sfxExplosion3,false,255);return 1;
 }

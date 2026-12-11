@@ -30,7 +30,7 @@ static void erzClear(void),erzTick(void),spawnERZBoss(void);static int erzEntity
 static int(*gunnerTerrain)(int,int*),(*gunnerFloor)(int,int,int,int*,int*),(*gunnerMove)(void*,void*,void*);
 static void(*gunnerRender)(int*,uint32*);
 static void gunnerFlash(int);
-static int gunnerStarterX,gunnerStarterHalf;
+static int gunnerStarterX,gunnerStarterHalf,gunnerSceneUsers;
 static int gunnerSource,gunnerCenter,gunnerFloorY,gunnerOffsetY,gunnerTickFrame=-1,gunnerScroll,gunnerPathChanges;
 static void gunnerClear(void);static void gunnerTick(void);static int gunnerPlayerBefore(EntityPlayer*);static int gunnerPlayerMove(EntityPlayer*,Hitbox*,Hitbox*);
 static void weatherDrawRect(int32,int32,int32,int32,uint32,int32,int32,bool32);
@@ -53,7 +53,9 @@ static const struct {int kind,command;const char*label,*zone;} bossCatalogue[]={
 #define BOSS_COUNT ((int)(sizeof(bossCatalogue)/sizeof(bossCatalogue[0])))
 static int bossRushOrder[BOSS_COUNT],bossRushLength;
 
-static struct{int kind,phase,defeated,wait,finish,root,base,dragSlot,wallDelay,wallSpeed,wallSlow,entryTicks,entryX,homeX,homeY,transitionTimer,superMonitorGiven,superMonitorSlot,superMonitorBorn,superMonitorBroken,superMonitorReset,superPhaseBorn,ddwDirection;double scale;}boss;
+typedef struct{int kind,phase,defeated,wait,finish,root,base,dragSlot,wallDelay,wallSpeed,wallSlow,entryTicks,entryX,homeX,homeY,transitionTimer,superMonitorGiven,superMonitorSlot,superMonitorBorn,superMonitorBroken,superMonitorReset,superPhaseBorn,ddwDirection,gunnerMember;double scale;} DesktopBossState;
+static DesktopBossState boss;
+#include "DesktopBossChaos.h"
 static int bossEncounterRunning(void){return boss.kind!=0;}
 static int arenaLockLeft,arenaLockRight,arenaLockTop,arenaLockBottom;
 static int bossArenaLocked(void){if(nativeBossParentActive())return 0;return boss.kind==14||((boss.kind==15||boss.kind==18||boss.kind==19||boss.kind==20||boss.kind==22||boss.kind==23||boss.kind==24||boss.kind==25||boss.kind==26||boss.kind==27||boss.kind==28||boss.kind==29||boss.kind==30)&&boss.phase>0);}
@@ -65,35 +67,38 @@ static void encounterConstrain(EntityPlayer*p,Hitbox*box){
  int y=fixed(arenaLockTop-top);if(p->position.y<y){p->position.y=y;if(p->velocity.y<0)p->velocity.y=0;}
 }
 static void erzNormalPalette(EntityPlayer*);
-static int bossVictoryActors[DESKTOP_ACTOR_COUNT],bossVictoryInvincible[DESKTOP_ACTOR_COUNT],bossVictoryAge;
+static int bossVictoryActors[DESKTOP_ACTOR_COUNT],bossVictoryInvincible[DESKTOP_ACTOR_COUNT],bossVictoryAge,bossVictoryWaitGround,bossVictoryLanding[DESKTOP_ACTOR_COUNT];
 static void bossVictoryEnd(void){
  for(int s=0;s<DESKTOP_PARTY_COUNT;s++){EntityPlayer*p=RSDK_GET_ENTITY(s,Player);if(!bossVictoryActors[s]||p->classID!=Player->classID)continue;
   p->interaction=p->visible=true;p->invincibleTimer=MAX(0,bossVictoryInvincible[s]-bossVictoryAge);p->left=p->right=p->up=p->down=p->jumpPress=p->jumpHold=false;p->velocity=(Vector2){0,0};p->groundVel=0;p->nextAirState=p->nextGroundState=StateMachine_None;p->state=p->onGround?Player_State_Ground:Player_State_Air;
   int n=opponentIndexFor(p);p->stateInput=n>=0?(opponents[n].manual?Desktop_OpponentManualInput:Desktop_OpponentInput):s==0?Player_Input_P1:buddyManual?Player_Input_P2_Player:Player_Input_P2_AI;
   RSDK.SetSpriteAnimation(p->aniFrames,p->onGround?ANI_IDLE:ANI_JUMP,&p->animator,true,0);
- }memset(bossVictoryActors,0,sizeof(bossVictoryActors));bossMusicSilence=0;bossCelebration=0;
+ }memset(bossVictoryActors,0,sizeof(bossVictoryActors));bossMusicSilence=0;bossCelebration=0;bossVictoryWaitGround=0;
 }
 static int bossVictoryBefore(EntityPlayer*p){
  int s=RSDK.GetEntitySlot(p);if(!bossCelebration||s<0||s>=DESKTOP_PARTY_COUNT||!bossVictoryActors[s]||p->classID!=Player->classID)return 0;
+ if(bossVictoryLanding[s]&&!p->onGround){p->left=p->right=p->up=p->down=p->jumpPress=p->jumpHold=false;p->stateInput=StateMachine_None;p->interaction=false;p->invincibleTimer=2;p->blinkTimer=0;p->visible=true;p->state=Player_State_Air;Desktop_BeginPlayerPalette(p);Player_State_Air();Desktop_Move(p,RSDK.GetHitbox(&p->animator,0),RSDK.GetHitbox(&p->animator,1));Desktop_EndPlayerPalette(p);return 1;}
+ if(bossVictoryLanding[s]){bossVictoryLanding[s]=0;RSDK.SetSpriteAnimation(p->aniFrames,ANI_VICTORY,&p->animator,true,0);}
  p->left=p->right=p->up=p->down=p->jumpPress=p->jumpHold=false;p->stateInput=StateMachine_None;p->interaction=false;p->invincibleTimer=2;p->blinkTimer=0;p->visible=true;p->deathType=0;p->state=Player_State_Victory;p->collisionFlagH=p->collisionFlagV=0;
  Desktop_BeginPlayerPalette(p);Player_State_Victory();Hitbox*outer=RSDK.GetHitbox(&p->animator,0),*inner=RSDK.GetHitbox(&p->animator,1);Desktop_Move(p,outer,inner);Desktop_EndPlayerPalette(p);return 1;
 }
-static void bossVictoryBegin(void){
- bossMusicSilence=1;bossVictoryAge=0;memset(bossVictoryActors,0,sizeof(bossVictoryActors));
+static void bossVictoryBeginMode(int waitGround){
+ memset(bossVictoryLanding,0,sizeof(bossVictoryLanding));bossVictoryWaitGround=waitGround;bossMusicSilence=1;bossVictoryAge=0;memset(bossVictoryActors,0,sizeof(bossVictoryActors));
  for(int s=0;s<DESKTOP_PARTY_COUNT;s++){EntityPlayer*p=RSDK_GET_ENTITY(s,Player);if(!combatAlive(p))continue;
   // Finish super form before selecting the ordinary victory animation set.
   Desktop_BeginPlayerPalette(p);int wasSuper=p->superState!=SUPERSTATE_NONE||p->isTransforming;
   p->superState=SUPERSTATE_NONE;p->superBlendState=p->superBlendAmount=0;p->isTransforming=false;p->abilityValues[0]=0;
   Player_ChangeCharacter(p,p->characterID);erzNormalPalette(p);Player_UpdatePhysicsState(p);if(wasSuper)p->invincibleTimer=0;Desktop_EndPlayerPalette(p);
-  bossVictoryActors[s]=1;bossVictoryInvincible[s]=p->invincibleTimer;p->velocity=(Vector2){0,0};p->groundVel=0;p->controlLock=0;p->stateInput=StateMachine_None;p->nextAirState=p->nextGroundState=StateMachine_None;p->interaction=false;p->blinkTimer=0;p->state=Player_State_Victory;
+  int falling=waitGround&&(!p->onGround||p->collisionMode!=CMODE_FLOOR);bossVictoryLanding[s]=falling;bossVictoryActors[s]=1;bossVictoryInvincible[s]=p->invincibleTimer;p->velocity.x=0;if(!falling)p->velocity.y=0;p->groundVel=0;p->controlLock=0;p->stateInput=StateMachine_None;p->nextAirState=p->nextGroundState=StateMachine_None;p->interaction=false;p->blinkTimer=0;p->state=falling?Player_State_Air:Player_State_Victory;
   if(p->collisionMode!=CMODE_FLOOR){p->onGround=false;p->collisionMode=p->angle=p->rotation=0;}
-  RSDK.SetSpriteAnimation(p->aniFrames,ANI_VICTORY,&p->animator,true,0);
+  RSDK.SetSpriteAnimation(p->aniFrames,falling?ANI_JUMP:ANI_VICTORY,&p->animator,true,0);
  }
 }
+static void bossVictoryBegin(void){bossVictoryBeginMode(0);}
 
-static int bossOpponentActor(EntityPlayer*p){return boss.kind==5&&boss.root>=0&&p==RSDK_GET_ENTITY(boss.root,Player);}
+static int bossOpponentActor(EntityPlayer*p){return chaosActor(p)||(boss.kind==5&&boss.root>=0&&p==RSDK_GET_ENTITY(boss.root,Player));}
 static int bossOpponentMonitorsAllowed(void){return !boss.kind&&!bossRush;}
-static int bossPlayerPickable(Entity*e){return boss.kind==5&&boss.root>=0&&e==RSDK_GET_ENTITY_GEN(boss.root);}
+static int bossPlayerPickable(Entity*e){return chaosActor((EntityPlayer*)e)||(boss.kind==5&&boss.root>=0&&e==RSDK_GET_ENTITY_GEN(boss.root));}
 EntityPlayer *Desktop_AttackTarget(Entity*source){if(nativeBossMode())return nativeBossTarget(source,0);
  EntityPlayer*choices[DESKTOP_ACTOR_COUNT];int count=0;
  for(int slot=0;slot<DESKTOP_PARTY_COUNT;slot++){EntityPlayer*p=RSDK_GET_ENTITY(slot,Player);if((Entity*)p==source||!combatAlive(p))continue;if(slot==0||Desktop_IsOpponent(p)||Desktop_IsControlled(p))choices[count++]=p;}
@@ -119,15 +124,15 @@ static int coopDeath(EntityPlayer*p){
  if(!boss.kind)return 0;coopCollect();int s=RSDK.GetEntitySlot(p);if(!coopActive||s<0||s>=DESKTOP_PARTY_COUNT||!coopRoster[s])return 0;if(coopDead[s])return 1;
  coopDead[s]=1;coopDeathAge[s]=0;if(s==0){deaths++;if(!infiniteLives&&p->lives>0)p->lives--;}
  if(Desktop_IsOpponent(p)&&Desktop_IsControlled(p)&&controlledOpponentRespawn)opponentQueueRespawn(p);
- if(s==0||p->sidekick){p->rings=0;p->deathType=0;p->state=Player_State_Static;p->nextAirState=p->nextGroundState=StateMachine_None;p->superState=SUPERSTATE_NONE;p->superBlendState=p->superBlendAmount=0;p->isTransforming=false;p->interaction=false;p->onGround=false;p->velocity=(Vector2){0,-fixed(6)};p->groundVel=0;p->visible=true;p->blinkTimer=0;p->invincibleTimer=0;Player_ChangeCharacter(p,p->characterID);RSDK.SetSpriteAnimation(p->aniFrames,ANI_DIE,&p->animator,true,0);RSDK.PlaySfx(Player->sfxHurt,false,255);if(s==0){dragging=climbing=0;ReleaseCapture();standingWindow=NULL;supportY=-1;}}
+ if(s==0||p->sidekick){desktopDeathPresentation(p);if(s==0){dragging=climbing=0;releaseGameCapture();standingWindow=NULL;supportY=-1;}}
  logLine("COOP teammate down; encounter continues for survivors");return 1;
 }
 static int coopPlayerBefore(EntityPlayer*p){
  int s=RSDK.GetEntitySlot(p);if(s<0||s>=DESKTOP_PARTY_COUNT)return 0;
  if(boss.kind&&p->deathType&&coopDeath(p)&&Desktop_IsOpponent(p))return opponentBefore(p);
  if(!coopDead[s]||!coopActive)return 0;if(Desktop_IsOpponent(p))return opponentBefore(p);
- p->deathType=0;p->interaction=false;p->state=Player_State_Static;
- if(++coopDeathAge[s]<90){p->position.y+=p->velocity.y;p->velocity.y+=0x3800;p->visible=p->position.y<fixed(worldH+64);}else p->visible=false;
+ p->deathType=0;p->interaction=false;p->state=p->animator.animationID==ANI_DROWN?Player_State_Drown:Player_State_Death;
+ if(++coopDeathAge[s]<90){desktopDeathMotion(p);p->visible=p->position.y<fixed(worldH+64);}else p->visible=false;
  return 1;
 }
 static void coopTick(void){
@@ -140,6 +145,7 @@ static int additionalBossEntity(Entity*);static int additionalBossMove(Entity*,i
 static int meterBossEntity(Entity*);
 static int bossEntity(Entity*e){if(additionalBossEntity(e))return 1;return e&&((SilverSonic&&e->classID==SilverSonic->classID)||(MSBomb&&e->classID==MSBomb->classID)||(DDWrecker&&e->classID==DDWrecker->classID)||(MetalSonic&&e->classID==MetalSonic->classID)||(MSHologram&&e->classID==MSHologram->classID)||(MSOrb&&e->classID==MSOrb->classID)||(HeavyShinobi&&e->classID==HeavyShinobi->classID));}
 static void clearBossEncounter(void){
+    chaosClear();
     if(boss.kind==30)phantomClear();
     if(boss.kind==29)laundroClear();
     if(boss.kind==28)megaClear();
@@ -164,18 +170,19 @@ static void clearBossEncounter(void){
     if(riderFlameSaved&&Flamethrower){Flamethrower->aniFrames=riderOldFlameFrames;Flamethrower->hitboxMouthH.left=riderOldMouth;riderFlameSaved=0;}
     if(boss.kind==5&&boss.root>=0&&Desktop_IsOpponent(RSDK_GET_ENTITY(boss.root,Player)))removeOneOpponent(RSDK_GET_ENTITY(boss.root,Player));
     if(boss.kind==4&&Ice){for(int s=0;s<DESKTOP_ACTOR_COUNT;s++){EntityPlayer*p=RSDK_GET_ENTITY(s,Player);if(p->classID==Player->classID&&p->state==Ice_PlayerState_Frozen){p->state=Player_State_Air;p->onGround=false;p->visible=true;p->outerbox=p->innerbox=NULL;p->abilityPtrs[0]=p->abilityPtrs[1]=NULL;}}for(int s=RESERVE_ENTITY_COUNT;s<ENTITY_COUNT;s++){EntityIce*i=RSDK_GET_ENTITY(s,Ice);if(i->classID==Ice->classID&&i->state==Ice_State_PlayerBlock)destroyEntity(i);}}
-    for(int slot=RESERVE_ENTITY_COUNT;slot<ENTITY_COUNT;slot++){Entity*e=RSDK_GET_ENTITY_GEN(slot);if(bossEntity(e)){if(dragItemSlot==slot){dragItemSlot=-1;ReleaseCapture();}destroyEntity(e);}}
+    for(int slot=RESERVE_ENTITY_COUNT;slot<ENTITY_COUNT;slot++){Entity*e=RSDK_GET_ENTITY_GEN(slot);if(bossEntity(e)){if(dragItemSlot==slot){dragItemSlot=-1;releaseGameCapture();}destroyEntity(e);}}
     bossWindowClose();
     if(Animals){foreach_active(Animals,a){if(a->behaviour==ANIMAL_BEHAVE_FOLLOW)a->behaviour=ANIMAL_BEHAVE_FREE;}}
     if(Gachapandora)Gachapandora->eggman=NULL;
     coopActive=0;memset(coopRoster,0,sizeof(coopRoster));memset(coopDead,0,sizeof(coopDead));memset(coopDeathAge,0,sizeof(coopDeathAge));weatherCeilingCount=0;bossSlot=-1;memset(&boss,0,sizeof(boss));bossMusicTrack=0;if(ready)restoreDesktopMusic();
 }
-static void removeBosses(void){if(bossCelebration)bossVictoryEnd();coopReviveBetween();coopActive=0;memset(coopRoster,0,sizeof(coopRoster));memset(coopDead,0,sizeof(coopDead));bossMusicSilence=0;bossRestartKind=0;bossRush=0;bossRushIndex=0;saveOption("BossRush",0);clearBossEncounter();opponentFinishEncounter();}
+static void removeBosses(void){if(chaosCurrent){boss.finish=1;return;}if(bossCelebration)bossVictoryEnd();coopReviveBetween();coopActive=0;memset(coopRoster,0,sizeof(coopRoster));memset(coopDead,0,sizeof(coopDead));bossMusicSilence=0;bossRestartKind=0;bossRush=0;bossRushIndex=0;saveOption("BossRush",0);clearBossEncounter();opponentFinishEncounter();}
 static void spawnSilverWave(void){
     if(!bossAssetsLoaded){
         if(!attachObject||attachObject("SilverSonic","SSZ2")<=0||attachObject("MSBomb","SSZ2")<=0||attachObject("MetalSonic","SSZ2")<=0||!SilverSonic||SilverSonic->aniFrames==(uint16)-1){logLine("BOSS Silver Sonic assets unavailable");return;}
         externalClass[SilverSonic->classID]=1;externalClass[MSBomb->classID]=1;bossAssetsLoaded=1;
     }
+    if(bossBlockFreeSilver()==0){bossFinish();return;}
     int x=worldW/2,y=worldH/2;
     for(int n=0;n<surfaceCount;n++){Surface*w=&surfaces[n];if(!w->taskbar&&x>=w->l&&x<w->rgt&&y+24>w->t&&y-24<w->b)y=MAX(24,w->t-48);}
     EntitySilverSonic*b=CREATE_ENTITY(SilverSonic,NULL,fixed(x),fixed(y));
@@ -192,7 +199,7 @@ static int bossFloor(int x){
 static int bossFlatWall(int x,int feet){
     int height,angle;return editorFloor&&editorFloor(x,MAX(0,feet-128),feet-16,0,&height,&angle)&&angle==0;
 }
-int Desktop_SilverSonicUpdate(EntitySilverSonic*b){
+int chaosSingleSilverUpdate(EntitySilverSonic*b){
     if(!ready)return 0;
     if(Desktop_ItemHeld(b)){b->onGround=false;b->groundVel=0;return 1;}
     RSDK.ProcessAnimation(&b->animator);b->outerBox=RSDK.GetHitbox(&b->animator,0);b->innerBox=RSDK.GetHitbox(&b->animator,1);
@@ -215,7 +222,7 @@ int Desktop_SilverSonicUpdate(EntitySilverSonic*b){
     int32 oldLeft=Zone->playerBoundsL[0],oldRight=Zone->playerBoundsR[0];
     Zone->playerBoundsL[0]=fixed(left);Zone->playerBoundsR[0]=fixed(right);
     if(b->onGround)b->velocity.x=b->groundVel;
-    b->position.x+=(int)(b->velocity.x*boss.scale);b->position.y+=(int)(b->velocity.y*CLAMP(bossFloor(b->position.x>>16)/240.0,1.0,3.0));b->onGround=false;
+    b->position.x+=(int)(b->velocity.x*(boss.scale>0?boss.scale:CLAMP((worldW-48)/272.0,1.0,8.0)));b->position.y+=(int)(b->velocity.y*CLAMP(bossFloor(b->position.x>>16)/240.0,1.0,3.0));b->onGround=false;
     if(b->velocity.y<0){for(int n=0;n<surfaceCount;n++){Surface*w=&surfaces[n];if(w->taskbar)continue;if((b->position.x>>16)+b->outerBox->right>w->l&&(b->position.x>>16)+b->outerBox->left<w->rgt&&(previousY>>16)+top>=w->b&&(b->position.y>>16)+top<w->b){b->position.y=fixed(w->b-top);b->velocity.y=0;break;}}}
     int floor=bossFloor(b->position.x>>16);
     if(b->velocity.y>=0){
@@ -250,4 +257,6 @@ static void bossReport(void){
     int state=b->classID!=SilverSonic->classID?-1:b->state==SilverSonic_State_Appear?0:b->state==SilverSonic_State_ArmAttack?1:b->state==SilverSonic_State_BoostReady?2:b->state==SilverSonic_State_Boost_Air?3:b->state==SilverSonic_State_Boost_Ground?4:b->state==SilverSonic_State_Crouch?5:b->state==SilverSonic_State_Spindash?6:b->state==SilverSonic_State_Roll?7:b->state==SilverSonic_State_RollJump?8:b->state==SilverSonic_State_RollRebound?9:10;
     snprintf(line,sizeof(line),"BOSS class=%d silver=%d state=%d pos=%d,%d velocity=%d,%d ground=%d held=%d bounds=%d,%d",b->classID,b->classID==SilverSonic->classID,state,b->position.x>>16,b->position.y>>16,b->velocity.x,b->velocity.y,b->onGround,Desktop_ItemHeld(b),Zone->playerBoundsL[0],Zone->playerBoundsR[0]);logLine(line);
 }
+#include "DesktopBossChaosAliases.inc"
 #include "DesktopBossSession.inc"
+#include "DesktopBossChaos.inc"

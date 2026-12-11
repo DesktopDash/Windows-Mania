@@ -38,9 +38,9 @@ Use F8 if keyboard gameplay control is disabled. Ctrl+Alt+F12 exits the app.
 
 UPDATE
 
-Close the old version. Extract the new version into a fresh folder. Copy only
-DesktopSettings.ini from the old folder if you want to retain your preferences.
-Keep any layouts you saved separately. Test the new version before deleting
+Close the old version. Extract the new version into a fresh folder. Copy
+DesktopSettings.ini and DesktopLevel*.bin from the old folder to retain your
+preferences and saved layout slots. Test the new version before deleting
 the old one. Do not copy the old EXE or Game.dll over the new version.
 
 RESET PREFERENCES

@@ -22,13 +22,15 @@ included in application downloads.
 - Add CPU buddies and opponents, with local multiplayer for up to five players.
 - Play 30 boss encounters, individually or in normal, hard and random boss rush.
 - Place items, enemies, platforms, overlapping terrain, ramps, loops and corkscrews.
-- Spawn random items, monitors and rings with custom batch sizes and timing.
+- Spawn random items, monitors and rings with custom batch sizes, timing and variant filters.
+- Build with functional water, bouncy slime, animated scenery and supported stage objects.
+- Scale the game down and choose which displays and desktop floors it uses.
 - Use animated stage backgrounds, scrolling options and music from your own game data.
 - Customize abilities, behavior, controls and presentation from the right-click menu.
 
 ## Download and install
 
-**[Download Version 1.2 for Windows](https://github.com/DesktopDash/Windows-Mania/releases/download/v1.2/WindowsMania-1.2-win64.zip)** · [Release notes and checksum](https://github.com/DesktopDash/Windows-Mania/releases/tag/v1.2)
+**[Download Version 1.3 for Windows](https://github.com/DesktopDash/Windows-Mania/releases/download/v1.3/WindowsMania-1.3-win64.zip)** · [Release notes and checksum](https://github.com/DesktopDash/Windows-Mania/releases/tag/v1.3)
 
 To get started:
 
@@ -78,7 +80,7 @@ Click a character or placed item to focus the game before using keyboard control
 Press **X** to enter or leave debug mode. Use the **arrow keys** to move the
 placement preview, **A** for the next item, **D** for the previous item, and
 **S** to cycle its variants. Press **Space** or **Z** to place the selected item.
-Captions identify the selected item and variant. Hold A, S or D for a second to cycle faster. Items can also be selected through
+Press **Tab** to cycle categories and **C** to rotate directional objects. Captions identify the selected item and variant. Hold A, S or D to cycle faster after one second, then faster again after three seconds. Items can also be selected through
 the right-click menu's **Spawn at mouse (Mania debug objects)** submenu.
 
 ### Level builder
@@ -94,22 +96,29 @@ Press **E** to enter or leave the level builder.
 | Space or Z | Place the selected piece |
 | Backspace | Erase terrain at the preview |
 | U | Undo the last terrain edit |
+| Y | Redo the last terrain edit |
 | Mouse drag | Reposition placed terrain |
 | Middle-click | Delete a placed terrain piece or object |
 
-Use **Level building > Level builder** in the right-click menu to save, load or
-clear layouts and toggle ramp snapping to windows. **Simple level builder**
-provides ready-made terrain, ramps and loops. Layout saves contain builder
-terrain; ordinary debug-spawned items are not included. Terrain pieces can overlap;
-moving or removing a piece reveals the terrain underneath. **All** groups act chunks
-by vertical section, with optional whole-section placement. **All** groups act chunks
-by vertical section, with optional whole-section placement.
+**Level building** groups the Normal and Simple catalogues above shared editing
+and layout controls. Five save/load slots persist between launches. **Clear layout**
+deletes a selected saved slot; **Delete all tiles** clears the current build.
+Layout saves include terrain, water and slime, while ordinary debug items are
+not included. Pieces can overlap, and moving or removing a piece reveals what
+is underneath. **All** groups act chunks by vertical section, with optional
+whole-section placement.
+
+Supported act sections contain functional water and compatible native scenery
+animations. Water options include still pools, separate surface variants and
+transparent purple Chemical Plant water. Chemical liquid and slime work with
+syringes. Green Hill and Chemical Plant also offer supported stage objects and
+terrain interactions.
 
 ### Random spawns
 
 Open **Random spawns** from the main right-click menu. Configure items, monitors
 and rings separately, with item selection, batch sizes and repeat intervals
-starting at **0.1 seconds**.
+starting at **0.1 seconds**. Item arrows select which variants may spawn.
 
 ### Opponents
 
@@ -117,6 +126,23 @@ The main **Opponents** menu includes spawning, controller control, cooperation,
 S monitors and respawn settings. Choose whether opponents remain when you die,
 despawn, or finish their battle before you return. By default, you respawn normally
 and opponents remain.
+
+## Display and behavior
+
+**Display settings** contains game scale and display selection; changes take
+effect after restarting. **Behavior > Desktop floors** controls each active
+display's floor. Disabled floors act as death pits; placed terrain and windows
+remain usable surfaces.
+
+**Character** groups player selection, Buddy and Buddy settings. Buddies leave
+with the player on exit by default; that setting can be turned off.
+
+**Multiple bosses (will break things)** allows desktop bosses of the same or
+different types together. It is experimental and initially off. Tab-based
+encounters remain exclusive, and boss rushes remain sequential.
+
+Optional local CSV performance reports are available from the right-click menu.
+See [performance testing](docs/PERFORMANCE-TESTING.md).
 
 ## Screenshots
 
@@ -181,4 +207,5 @@ Infinity HUD icon: [Icons8](https://icons8.com).
 
 See [credits](docs/CREDITS.txt) and [license information](LICENSES.md).
 The bundled licenses are not replaced by a blanket project-wide license.
+
 

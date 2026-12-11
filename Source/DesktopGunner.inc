@@ -1,14 +1,16 @@
 static Animator gunnerStarterAnimator;
 static EntityPlaneSwitch gunnerPlanes[256];static int gunnerPlaneCount;
 static int gunnerIntroTicks,gunnerAirborne,gunnerOutroCovered;
+// Every Gunner encounter shares the one visible scrolling route.
+static int gunnerSceneRunning,gunnerScenePaths;
 static int gunnerActorSeen[ENTITY_COUNT],gunnerActorBorn[ENTITY_COUNT];
 static void gunnerActorAppear(int slot){if(slot>=0&&slot<ENTITY_COUNT){gunnerActorSeen[slot]=0;gunnerActorBorn[slot]=frames;}}
 
 static int gunnerActive(void);
 static int gunnerBackgroundTravel(void){return gunnerActive()?fixed(gunnerScroll):0;}
-static int gunnerActive(void){return boss.kind==12&&boss.phase==1;}
+static int gunnerActive(void){return gunnerSceneUsers>0&&gunnerSceneRunning;}
 static void gunnerClear(void){
- if(gunnerTerrain)gunnerTerrain(0,NULL);Zone->autoScrollSpeed=0;if(HeavyGunner)HeavyGunner->active=ACTIVE_NEVER;
+ gunnerSceneUsers=gunnerSceneRunning=gunnerScenePaths=0;gunnerTickFrame=-1;if(gunnerTerrain)gunnerTerrain(0,NULL);Zone->autoScrollSpeed=0;if(HeavyGunner)HeavyGunner->active=ACTIVE_NEVER;
  foreach_active(Player,p){if(coopDead[p->playerID]||(Desktop_IsOpponent(p)&&!Desktop_IsControlled(p)))continue;Player_UpdatePhysicsState(p);p->collisionPlane=p->collisionMode=p->angle=p->rotation=0;p->camera=NULL;p->tileCollisions=TILECOLLISION_DOWN;if(boss.phase){p->onGround=false;p->state=Player_State_Air;p->nextGroundState=p->nextAirState=StateMachine_None;}}
  gunnerScroll=0;memset(gunnerActorSeen,0,sizeof(gunnerActorSeen));memset(gunnerActorBorn,0,sizeof(gunnerActorBorn));standingWindow=NULL;supportY=-1;
 }
@@ -17,14 +19,18 @@ static void spawnGunnerBoss(void){
  if(!gunnerTerrain||!bossLoad("Soundboard","SPZ1")||!bossLoad("HeavyGunner","SPZ1")){logLine("GUNNER native arena unavailable");removeBosses();return;}
  int s=bossBlock(5);if(s<0){removeBosses();return;}boss.base=s;boss.root=bossSlot=s+4;
  // Put the trailing wall at the primary display's true left edge.
- gunnerCenter=wx(mainMonitor.left)+12+212;gunnerFloorY=bossFloor(gunnerCenter)-64;gunnerSource=16148;gunnerPathChanges=0;gunnerTickFrame=-1;gunnerIntroTicks=gunnerAirborne=gunnerOutroCovered=0;memset(gunnerActorSeen,0,sizeof(gunnerActorSeen));memset(gunnerActorBorn,0,sizeof(gunnerActorBorn));
- gunnerStarterX=gunnerCenter;gunnerStarterHalf=32;
+ int reuse=gunnerSceneUsers>0;
+ if(!reuse){gunnerCenter=wx(mainMonitor.left)+12+212;gunnerFloorY=bossFloor(gunnerCenter)-64;gunnerSource=16148;gunnerPathChanges=0;gunnerTickFrame=-1;gunnerIntroTicks=gunnerAirborne=gunnerOutroCovered=0;memset(gunnerActorSeen,0,sizeof(gunnerActorSeen));memset(gunnerActorBorn,0,sizeof(gunnerActorBorn));
+ gunnerSceneRunning=gunnerScenePaths=0;gunnerStarterX=gunnerCenter;gunnerStarterHalf=32;
  uint16 starterFrames=RSDK.LoadSpriteAnimation("SPZ1/Platform.bin",SCOPE_STAGE);RSDK.SetSpriteAnimation(starterFrames,0,&gunnerStarterAnimator,true,0);int bestWidth=0,bestFrame=0;
  for(int n=0;n<gunnerStarterAnimator.frameCount;n++){gunnerStarterAnimator.frameID=n;const SpriteFrame*f=nativeSpriteFrame(&gunnerStarterAnimator);if(f&&f->width>bestWidth&&f->width<=192&&f->height<=48){bestWidth=f->width;bestFrame=n;}}
  RSDK.SetSpriteAnimation(starterFrames,0,&gunnerStarterAnimator,true,bestFrame);const SpriteFrame*starter=nativeSpriteFrame(&gunnerStarterAnimator);if(starter)gunnerStarterHalf=starter->width/2;
  int data[12]={gunnerSource,1276,gunnerCenter,gunnerFloorY};data[8]=gunnerStarterX;data[9]=gunnerStarterHalf;if(!gunnerTerrain(1,data)){logLine("GUNNER native SPZ1 terrain unavailable");removeBosses();return;}gunnerOffsetY=data[5];
  gunnerPlaneCount=0;int(*layout)(const char*,const char*,int*,int)=(void*)GetProcAddress(module,"Desktop_BossLayout");int rows[2048*12],count=layout?layout("SPZ1","1",rows,2048):0;
  for(int n=0;n<count&&gunnerPlaneCount<256;n++){int*r=rows+n*12;if(r[0]!=9)continue;EntityPlaneSwitch*sw=&gunnerPlanes[gunnerPlaneCount++];memset(sw,0,sizeof(*sw));sw->position=(Vector2){r[2],r[3]};sw->flags=r[4];sw->size=r[5];sw->angle=r[6];sw->negAngle=-sw->angle&255;sw->onPath=r[7];}
+ }
+ gunnerPathChanges=gunnerScenePaths;gunnerOutroCovered=0;boss.gunnerMember=1;gunnerSceneUsers++;memset(gunnerActorSeen,0,sizeof(gunnerActorSeen));memset(gunnerActorBorn,0,sizeof(gunnerActorBorn));
+ const SpriteFrame*starter=nativeSpriteFrame(&gunnerStarterAnimator);
  Entity*save=SceneInfo->entity;uint16 saveSlot=SceneInfo->entitySlot;
  for(int n=0;n<5;n++){
   int type=n==0?0:n==4?HEAVYGUNNER_HELI:HEAVYGUNNER_EGGROBO;RSDK.ResetEntitySlot(s+n,HeavyGunner->classID,INT_TO_VOID(type));
@@ -33,34 +39,39 @@ static void spawnGunnerBoss(void){
   else if(n==4)h->position.x=fixed(gunnerCenter-288);
   else{h->parent=RSDK_GET_ENTITY(s+4,HeavyGunner);h->angle=(n-1)*80;RSDK.SetSpriteAnimation(HeavyGunner->aniFrames,n==1?22:n==2?23:19,&h->armAnimator,true,0);if(n==3){h->state=HeavyGunner_StateEggRobo_FlyIn;h->timer=0;}}
  }
- SceneInfo->entity=save;SceneInfo->entitySlot=saveSlot;HeavyGunner->stageWrapActive=true;HeavyGunner->active=ACTIVE_NORMAL;Zone->autoScrollSpeed=0;
+ SceneInfo->entity=save;SceneInfo->entitySlot=saveSlot;HeavyGunner->stageWrapActive=true;HeavyGunner->active=ACTIVE_NORMAL;if(!reuse)Zone->autoScrollSpeed=0;if(gunnerSceneRunning)boss.phase=1;
  logLine("GUNNER ready platform; jump onto it to begin");
 }
 static void gunnerActivate(void){
- foreach_active(Player,p){if(!Desktop_IsControlled(p)||p==player())continue;p->position=(Vector2){fixed(gunnerCenter+48+32*p->playerID),fixed(gunnerFloorY-64)};p->velocity=(Vector2){fixed(7),0};p->groundVel=fixed(7);p->onGround=false;p->collisionPlane=p->angle=p->rotation=p->collisionMode=0;p->state=Player_State_Air;p->nextAirState=p->nextGroundState=StateMachine_None;p->interaction=true;}
- boss.phase=1;gunnerIntroTicks=0;int data[12]={1,0};gunnerTerrain(6,data);standingWindow=NULL;supportY=-1;bossTheme(3);logLine("GUNNER landed: treadmill, trailing wall and native encounter activated");}
-static void gunnerReturnToDesktop(void){
- if(gunnerOutroCovered)return;gunnerOutroCovered=1;if(gunnerTerrain)gunnerTerrain(0,NULL);
+ if(!gunnerSceneRunning){foreach_active(Player,p){if(!Desktop_IsControlled(p)||p==player())continue;p->position=(Vector2){fixed(gunnerCenter+48+32*p->playerID),fixed(gunnerFloorY-64)};p->velocity=(Vector2){fixed(7),0};p->groundVel=fixed(7);p->onGround=false;p->collisionPlane=p->angle=p->rotation=p->collisionMode=0;p->state=Player_State_Air;p->nextAirState=p->nextGroundState=StateMachine_None;p->interaction=true;}
+ gunnerIntroTicks=0;int data[12]={1,0};gunnerTerrain(6,data);gunnerSceneRunning=1;}boss.phase=1;standingWindow=NULL;supportY=-1;bossTheme(3);logLine("GUNNER landed: treadmill, trailing wall and native encounter activated");}
+static void gunnerReleaseMember(int*member){
+ if(!*member)return;*member=0;if(gunnerSceneUsers>0)gunnerSceneUsers--;if(gunnerSceneUsers)return;
+ gunnerSceneRunning=0;gunnerScroll=0;if(gunnerTerrain)gunnerTerrain(0,NULL);
  foreach_active(Player,p){if(coopDead[p->playerID]||(Desktop_IsOpponent(p)&&!Desktop_IsControlled(p)))continue;Player_UpdatePhysicsState(p);p->position.y=fixed(bossFloor(p->position.x>>16)-20);p->velocity=(Vector2){0,0};p->groundVel=0;p->collisionMode=p->angle=p->rotation=p->collisionPlane=0;p->onGround=true;p->state=Player_State_Ground;p->nextGroundState=p->nextAirState=StateMachine_None;p->visible=true;}
  standingWindow=NULL;supportY=-1;logLine("GUNNER white cover: terrain removed and desktop floor restored");
 }
+static void gunnerReturnToDesktop(void){if(gunnerOutroCovered)return;gunnerOutroCovered=1;gunnerReleaseMember(&boss.gunnerMember);}
 static void gunnerTick(void){
- if(gunnerTickFrame==frames)return;gunnerTickFrame=frames;gunnerScroll=0;
+ if(!boss.gunnerMember)return;if(gunnerTickFrame!=frames)gunnerScroll=0;
+ if(!boss.phase&&gunnerSceneRunning)boss.phase=1;
  if(DebugMode->debugActive||additionalHeld()||respawnTimer||gameOver)return;
  if(boss.phase==0){for(int slot=0;slot<DESKTOP_PARTY_COUNT;slot++){EntityPlayer*p=RSDK_GET_ENTITY(slot,Player);if(!combatAlive(p)||(slot&&!Desktop_IsControlled(p)))continue;int floor,angle;if(!p->onGround)gunnerAirborne|=1<<slot;int foot=p->outerbox?p->outerbox->bottom:20;if((gunnerAirborne&(1<<slot))&&p->onGround&&gunnerFloor(p->position.x>>16,(p->position.y>>16)+foot,p->collisionPlane,&floor,&angle)&&abs((p->position.y>>16)+foot-floor)<=4){gunnerActivate();break;}}return;}
  if(boss.phase==3){gunnerReturnToDesktop();return;}
  if(boss.finish)return;
+ if(gunnerTickFrame!=frames){gunnerTickFrame=frames;
  gunnerScroll=7;gunnerIntroTicks=MIN(45,gunnerIntroTicks+1);
  EntityPlayer*leader=coopActive?coopLeader():player();int data[12]={gunnerScroll,leader->collisionPlane,(leader->position.x>>16)-gunnerCenter,HeavyGunner->stageWrapActive};data[8]=(leader->position.y>>16)+20;gunnerTerrain(2,data);gunnerSource=data[4];int dy=data[5]-gunnerOffsetY;gunnerOffsetY=data[5];
  for(int n=RESERVE_ENTITY_COUNT;n<ENTITY_COUNT;n++){Entity*e=RSDK_GET_ENTITY_GEN(n);if(e->classID==HeavyGunner->classID)e->position.y-=fixed(dy);}
  foreach_active(Player,p){if(!(Desktop_IsOpponent(p)&&!Desktop_IsControlled(p))&&p->state!=Player_State_Death)p->position.y-=fixed(dy);}
  if(Ring){foreach_active(Ring,r){r->position.x-=fixed(gunnerScroll);r->position.y-=fixed(dy);}}
- if(data[7]>gunnerPathChanges){gunnerPathChanges=data[7];HeavyGunner->stageWrapActive=true;
+ gunnerScenePaths=data[7];data[0]=1;data[1]=gunnerIntroTicks*255/45;gunnerTerrain(6,data);
+ }
+ if(gunnerScenePaths>gunnerPathChanges){gunnerPathChanges=gunnerScenePaths;HeavyGunner->stageWrapActive=true;
   EntityHeavyGunner*h=RSDK_GET_ENTITY(boss.root,HeavyGunner);gunnerActorAppear(boss.root);h->position=(Vector2){fixed(gunnerCenter-288),fixed(gunnerFloorY-272)};h->velocity=(Vector2){0,0};h->state=HeavyGunner_StateHeli_AwaitPlayer;RSDK.SetSpriteAnimation(HeavyGunner->aniFrames,1,&h->gunnerAnimator,true,0);
   for(int n=1;n<=3-h->nextRoboID;n++){EntityHeavyGunner*r=RSDK_GET_ENTITY(boss.base+n,HeavyGunner);if(r->classID==HeavyGunner->classID){r->position=(Vector2){fixed(gunnerCenter-32),fixed(gunnerFloorY-192)};gunnerActorAppear(boss.base+n);}}
   logLine("GUNNER continuous ramp route complete; next helicopter pass");
  }
- data[0]=1;data[1]=gunnerIntroTicks*255/45;gunnerTerrain(6,data);
 }
 static int gunnerPlayerBefore(EntityPlayer*p){
  if(!gunnerActive()||(Desktop_IsOpponent(p)&&!Desktop_IsControlled(p))||DebugMode->debugActive)return 0;if(additionalHeld())return 1;if(respawnTimer||gameOver)return 0;

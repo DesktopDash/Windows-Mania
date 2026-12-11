@@ -10,23 +10,44 @@
 #include <hidpi.h>
 #include <mmsystem.h>
 #include <commctrl.h>
+#include <psapi.h>
 #include <stdio.h>
 #include <math.h>
+#include <ctype.h>
 #include <stdint.h>
 #include "DesktopInfinity.h"
 #include "DesktopStability.inc"
 
+static void menuClockStop(void);
+static int performanceReportActive;
+static void performanceReportToggle(void),performanceReportStop(void),performanceReportBeginFrame(void),performanceReportDrawBegin(void),performanceReportEndFrame(double);
 static void removeOneOpponent(EntityPlayer*);
 static void spawnVariant(int,int,int,int);
 #define DESKTOP_SPAWN_LIMIT (TEMPENTITY_COUNT-512)
 static int desktopSpawnAllowed(void);
 static int characterGrabTarget(int,int);
 static int randomVariantCount(int);
+static void desktopDebugSpawn(int);
+static int desktopPlacementFacing(void);
+static int cpzChemicalPointHidden(Entity*,int,int);
+static void desktopSignRegister(void),desktopSignPreview(void),desktopSignSpawn(void),desktopCPZRegister(void);
+static void desktopLevelObjectDetach(Entity*),desktopLevelObjectDelete(Entity*),desktopLevelObjectTranslate(Entity*,int,int);
+static int desktopChemicalDraw(EntityChemicalPool*),desktopChemicalOwned(EntityChemicalPool*);
+static EntityChemicalPool*desktopChemCreate(int,int,int);
+static void desktopChemEditorPreview(int,int,int);
+static uint32 compositePixel(int,uint16);
+static void cpzPresetsRegister(void),cpzPresetTranslate(Entity*,int,int),cpzPresetDelete(Entity*),cpzPresetSuspend(Entity*);
+static int cpzOwns(Entity*),cpzDebugEntry(int);
+static int cpzPresetLabel(int,int,char*,size_t),cpzPresetPreviewBottom(int,int),cpzPresetMenu(HMENU,int),cpzPresetCommand(int,int,int);
+static void terrainNativeRegister(void);
+static int ghzDebugEntry(int);
+static void cpzAdvancedTick(void),cpzAdvancedRelease(void),cpzAdvancedResetSlot(int),cpzAdvancedTranslateSlot(int,int,int),cpzAdvancedDirty(void);
 static void randomDisplayPoint(int*,int*),randomItemSpawnsTick(int),desktopObjectFeatures(void);
 static int buddyPhaseAlpha=255,buddyPhaseTarget=255;
 static int gunnerBackgroundTravel(void);
 int Desktop_BackgroundPlayerTransported(void);
 static int sceneOpacity=255,behindFocusedWindow,presentationOrderDirty=1;static int lifecycleMode;static int introAudioEnabled=1,exitAudioEnabled=1,lifeDropFade;static char lifecycleTitleTrack[64];static void setGameplayPaused(int);
+static int chaosCurrent;
 static int nativeBossMode(void){static int mode=-1;if(mode<0)mode=getenv("DESKTOP_MANIA_NATIVE_BOSS")!=NULL;return mode;}
 int Desktop_NativeEncounter(void);
 static EntityPlayer*nativeBossTarget(Entity*,int);
@@ -59,9 +80,13 @@ static int hasCompositePixels;
 static int *xSamples,*xSampleEnds;
 static int physicalW, physicalH, originX, originY, testDisplayOffsetX, worldW, worldH=600, frames;
 static double scaleX, scaleY;
+static int gameScalePercent=100,gameScaleMinimum=60,gameScalePending=100;
+static void showGameScale(void);
 static ULONGLONG selectionStart[256],selectionLast[256];static int selectionRepeatActive,testSelectionKey,testSelectionFrames;
 static int gameplayPaused;static ULONGLONG pauseStarted;
 static int ready, controls = 1, windowCollision = 1, pushWindows = 1, dragging, menuOpen;
+// Gameplay cleanup must never release the native menu's mouse capture.
+static void releaseGameCapture(void){if(!menuOpen&&GetCapture()==overlay)ReleaseCapture();}
 static int focusOnClick=1,testNativePresentation;
 static int oldKeys[256], dragDX, dragDY, tossX, tossY, spawned, selection;
 static int dragPlayerSlot;
@@ -160,6 +185,9 @@ static ULONGLONG randomItemDeadline;
 static double randomSpawnSeconds;
 static int randomBatchCount[3]={1,1,1},randomPending[3];
 static uint8 randomExcluded[DEBUGMODE_OBJECT_COUNT];
+#define RANDOM_VARIANT_BYTES 32
+static uint8 randomVariantExcluded[DEBUGMODE_OBJECT_COUNT][RANDOM_VARIANT_BYTES];
+static void debugItemLabel(int,int,char*,size_t);
 static int randomMonitorExcluded[ITEMBOX_COUNT];
 static int autoRunMode,wrapObjects=1,hostileCPU,itemsFollowTaskbar;static uint8 wrappedClasses[1024];static uint16 freedAnimalAge[ENTITY_COUNT];
 typedef struct {
@@ -247,7 +275,7 @@ static void setFocusMode(int enabled){
 static void setEffects(int enabled){effectsEnabled=enabled!=0;if(!effectsEnabled&&!musicEnabled&&musicPlayingKind==2)RSDK.StopChannel(0);if(effectsToggle)effectsToggle(effectsEnabled);saveOption("SoundEffects",effectsEnabled);}
 static void setSound(int enabled){soundEnabled=enabled!=0;if(soundToggle)soundToggle(soundEnabled);saveOption("Sound",soundEnabled);}
 static void setMusic(int enabled){musicEnabled=enabled;if(enabled&&!bossMusicSilence&&!(bossMusicTrack&&bossMusicEnabled&&musicPlayingKind==3&&RSDK.ChannelActive(0))){Music_SetMusicTrack(tracks[selectedTrack].file,TRACK_STAGE,tracks[selectedTrack].loop);Music_PlayTrack(TRACK_STAGE);}else if(!enabled){Music_Stop();musicPlayingKind=0;}saveOption("Music",enabled);}
-static void restoreDesktopMusic(void){
+static void restoreDesktopMusic(void){if(chaosCurrent)return;
     superMusicActive=0;
     if(bossMusicSilence||(bossMusicTrack&&bossMusicEnabled))return;
     if(musicPlayingKind==1)return;
@@ -298,20 +326,25 @@ static int testFrame, testStage, testCharge,testUp,testLeft,testGlide;
 static RECT testSurface;
 static int testSurfaceEnabled,testRealWindows,testTaskbar;
 static int fixed(int x) { return (int)((double)x * 65536.0); }
-static int wx(int x) { return (int)((x-originX)/scaleX); }
-static int wy(int y) { return (int)((y-originY)/scaleY); }
+static int wx(int x) { return (int)((double)(x-originX)*worldW/physicalW); }
+static int wy(int y) { return (int)((double)(y-originY)*worldH/physicalH); }
+#include "DesktopDisplay.inc"
 static EntityPlayer *player(void) { return RSDK_GET_ENTITY(SLOT_PLAYER1, Player); }
 static EntityPlayer *grabbedPlayer(void){return RSDK_GET_ENTITY(dragPlayerSlot,Player);}
 int Desktop_ItemHeld(void*entity){return ready && dragItemSlot>=0 && entity==RSDK_GET_ENTITY_GEN(dragItemSlot) && ((Entity*)entity)->classID==dragItemClass;}
 static int bossMoveHeld(Entity*,int,int);static void bossMiddleDelete(Entity*);static int moveHandItem(Entity*,int,int);static void handDragOffset(Entity*,int,int);
 static int additionalBossEntity(Entity*);
 static int bossPlayerPickable(Entity*);static int bossDeleteAt(int,int);
+static int builderWaterOwns(Entity*);
 static int draggableItem(Entity*e){
+    if(builderWaterOwns(e))return 0;
     if(Player&&e&&e->classID==Player->classID)return 0;
     if(!e || !e->visible)return 0;
+    if(DNARiser&&e->classID==DNARiser->classID&&((EntityDNARiser*)e)->parent)return 0;
     // Kabasira draws visible segments with their own alpha; its base alpha is zero.
     if(Woodrow&&e->classID==Woodrow->classID&&(((EntityWoodrow*)e)->state==Woodrow_State_DesktopFade||((EntityWoodrow*)e)->state==Woodrow_State_DesktopBombFade))return 0;
     if(e->inkEffect==INK_ALPHA&&e->alpha<=0&&!(Kabasira&&e->classID==Kabasira->classID&&((EntityKabasira*)e)->state!=Kabasira_State_LaunchedAttack))return 0;
+    if(ChemicalPool&&e->classID==ChemicalPool->classID&&desktopChemicalOwned((EntityChemicalPool*)e))return 1;
     if(additionalBossEntity(e))return 1;
     if((SilverSonic&&e->classID==SilverSonic->classID)||(MSBomb&&e->classID==MSBomb->classID)||(DDWrecker&&e->classID==DDWrecker->classID)||(MetalSonic&&e->classID==MetalSonic->classID)||(MSHologram&&e->classID==MSHologram->classID)||(HeavyShinobi&&e->classID==HeavyShinobi->classID)||(MSOrb&&e->classID==MSOrb->classID))return 1;
     if((Bridge&&e->classID==Bridge->classID)||(Decoration&&e->classID==Decoration->classID))return 1;
@@ -329,12 +362,12 @@ static void recordItemBounds(Entity*e,int l,int t,int r,int b){
 }
 static int grabItemAt(int x,int y){
     int best=-1;
-    for(int n=itemPickCount-1;n>=0;n--){RECT*r=&itemPickRects[n].rect;int s=itemPickRects[n].slot;Entity*e=RSDK_GET_ENTITY_GEN(s);if(e->classID==itemPickRects[n].classID&&draggableItem(e)&&x>=r->left&&x<r->right&&y>=r->top&&y<r->bottom){best=s;break;}}
+    for(int n=itemPickCount-1;n>=0;n--){RECT*r=&itemPickRects[n].rect;int s=itemPickRects[n].slot;Entity*e=RSDK_GET_ENTITY_GEN(s);if(e->classID==itemPickRects[n].classID&&draggableItem(e)&&x>=r->left&&x<r->right&&y>=r->top&&y<r->bottom&&!cpzChemicalPointHidden(e,x,y)){best=s;break;}}
     if(best<0)return 0;
     Entity*e=RSDK_GET_ENTITY_GEN(best);dragItemSlot=best;dragItemClass=e->classID;
     itemDragDX=(e->position.x>>16)-x;itemDragDY=(e->position.y>>16)-y;handDragOffset(e,x,y);return 1;
 }
-static void translateItem(Entity*e,int dx,int dy){e->position.x+=dx;e->position.y+=dy;int nx=e->position.x,ny=e->position.y;
+static void translateItem(Entity*e,int dx,int dy){e->position.x+=dx;e->position.y+=dy;desktopLevelObjectTranslate(e,dx,dy);int nx=e->position.x,ny=e->position.y;
 #define SHIFT(v) do{(v).x+=dx;(v).y+=dy;}while(0)
     if(e->classID==Platform->classID){EntityPlatform*p=(EntityPlatform*)e;SHIFT(p->centerPos);SHIFT(p->drawPos);}
     else if(e->classID==ItemBox->classID){EntityItemBox*b=(EntityItemBox*)e;SHIFT(b->contentsPos);}
@@ -360,7 +393,9 @@ static void translateItem(Entity*e,int dx,int dy){e->position.x+=dx;e->position.
         RSDK.MatrixRotateXYZ(&r->matWorld,0,r->angleY,r->angleZ);RSDK.MatrixMultiply(&r->matWorld,&r->matWorld,&r->matTransform);}
 #undef SHIFT
 }
-static void moveHeldItem(int x,int y){if(dragItemSlot<0)return;Entity*e=RSDK_GET_ENTITY_GEN(dragItemSlot);if(!Desktop_ItemHeld(e)){dragItemSlot=-1;return;}if(bossMoveHeld(e,x,y))return;if(moveHandItem(e,x,y))return;int nx=fixed(CLAMP(x+itemDragDX,0,worldW-1)),ny=fixed(CLAMP(y+itemDragDY,0,worldH-1));translateItem(e,nx-e->position.x,ny-e->position.y);if(ItemBox&&e->classID==ItemBox->classID){EntityItemBox*b=(EntityItemBox*)e;b->parent=NULL;b->onGround=false;b->velocity.x=b->velocity.y=0;}if(CheckerBall&&e->classID==CheckerBall->classID){EntityCheckerBall*b=(EntityCheckerBall*)e;b->onGround=false;b->groundVel=0;b->velocity.x=b->velocity.y=0;}}
+static int springboardFloorY(int,int),springboardBaseOffset(void);
+static int cpzChemicalDragY(EntityChemicalBall*,int);
+static void moveHeldItem(int x,int y){if(dragItemSlot<0)return;Entity*e=RSDK_GET_ENTITY_GEN(dragItemSlot);if(!Desktop_ItemHeld(e)){dragItemSlot=-1;return;}if(bossMoveHeld(e,x,y))return;if(moveHandItem(e,x,y))return;int nx=fixed(CLAMP(x+itemDragDX,0,worldW-1)),ny=fixed(CLAMP(y+itemDragDY,0,worldH-1));if(Springboard&&e->classID==Springboard->classID)ny=fixed(MAX(0,springboardFloorY(nx>>16,y+itemDragDY)));if(ZipLine&&e->classID==ZipLine->classID){nx=fixed(x+itemDragDX);ny=fixed(y+itemDragDY);}if(ChemicalBall&&e->classID==ChemicalBall->classID)ny=fixed(cpzChemicalDragY((EntityChemicalBall*)e,y+itemDragDY));translateItem(e,nx-e->position.x,ny-e->position.y);if(ItemBox&&e->classID==ItemBox->classID){EntityItemBox*b=(EntityItemBox*)e;b->parent=NULL;b->onGround=false;b->velocity.x=b->velocity.y=0;}if(CheckerBall&&e->classID==CheckerBall->classID){EntityCheckerBall*b=(EntityCheckerBall*)e;b->onGround=false;b->groundVel=0;b->velocity.x=b->velocity.y=0;}}
 static void logLine(const char*);
 static RSDKControllerState buddyInput;
 typedef struct{WORD buttons;BYTE leftTrigger,rightTrigger;SHORT lx,ly,rx,ry;}DesktopGamepad;typedef struct{DWORD packet;DesktopGamepad pad;}DesktopPadState;
@@ -419,12 +454,13 @@ static void pollBuddyController(void){
 static uint64_t checkpointOrder[ENTITY_COUNT][DESKTOP_ACTOR_COUNT],checkpointSequence;
 void Desktop_CheckpointCreated(EntityStarPost*post){int slot=RSDK.GetEntitySlot(post);if(slot>=0&&slot<ENTITY_COUNT)memset(checkpointOrder[slot],0,sizeof(checkpointOrder[slot]));}
 void Desktop_CheckpointActivated(EntityStarPost*post,EntityPlayer*p){int slot=RSDK.GetEntitySlot(post),id=RSDK.GetEntitySlot(p);if(slot<0||slot>=ENTITY_COUNT||id<0||id>=DESKTOP_ACTOR_COUNT)return;checkpointOrder[slot][id]=++checkpointSequence;if(testMode)logLine("CHECKPOINT activated; per-character respawn saved");}
+static void builderVisibleRespawn(EntityPlayer*p);
 static int checkpointRespawn(EntityPlayer*p){
- int id=RSDK.GetEntitySlot(p),latest=-1;uint64_t order=0;if(id<0||id>=DESKTOP_ACTOR_COUNT||!StarPost)return 0;
+ int id=RSDK.GetEntitySlot(p),latest=-1;uint64_t order=0;if(id<0||id>=DESKTOP_ACTOR_COUNT)return 0;if(!StarPost){builderVisibleRespawn(p);return 0;}
  for(int s=RESERVE_ENTITY_COUNT;s<ENTITY_COUNT;s++)if(checkpointOrder[s][id]>order&&RSDK_GET_ENTITY_GEN(s)->classID==StarPost->classID){latest=s;order=checkpointOrder[s][id];}
- if(latest<0)return 0;EntityStarPost*post=RSDK_GET_ENTITY(latest,StarPost);Hitbox*box=Player_GetHitbox(p);
+ if(latest<0){builderVisibleRespawn(p);return 0;}EntityStarPost*post=RSDK_GET_ENTITY(latest,StarPost);Hitbox*box=Player_GetHitbox(p);
  p->position=(Vector2){post->position.x,post->position.y+fixed(20-(box?box->bottom:20))};p->direction=post->direction;p->velocity=(Vector2){0,0};p->groundVel=0;p->onGround=false;p->angle=p->rotation=p->collisionMode=0;p->state=Player_State_Air;p->nextAirState=p->nextGroundState=StateMachine_None;p->outerbox=p->innerbox=NULL;p->interaction=p->visible=true;p->tileCollisions=TILECOLLISION_DOWN;p->blinkTimer=120;
- if(id==0){standingWindow=NULL;supportY=-1;climbing=0;}return 1;
+ if(id==0){standingWindow=NULL;supportY=-1;climbing=0;}builderVisibleRespawn(p);return 1;
 }
 static void resetBuddy(void){
     if(!buddyCharacter)return;
@@ -433,11 +469,14 @@ static void resetBuddy(void){
     b->velocity.x=b->velocity.y=b->groundVel=0;b->onGround=false;
     b->state=Player_State_Air;b->stateInput=buddyManual?Player_Input_P2_Player:Player_Input_P2_AI;b->nextAirState=b->nextGroundState=StateMachine_None;
     b->interaction=b->visible=true;b->active=ACTIVE_NORMAL;b->deathType=0;b->tileCollisions=TILECOLLISION_DOWN;b->camera=NULL;
-    b->isTransforming=false;b->superState=SUPERSTATE_NONE;b->blinkTimer=60;
+    b->isTransforming=false;b->superState=SUPERSTATE_NONE;b->superBlendState=b->superBlendAmount=0;b->blinkTimer=60;
+    b->underwater=b->drownTimer=0;b->angle=b->rotation=b->collisionMode=0;b->jumpAbilityState=0;b->controlLock=0;b->outerbox=b->innerbox=NULL;b->direction=p->direction&FLIP_X;
+    buddyDying=buddyAwayTicks=0;memset(&characterClimbs[1],0,sizeof(characterClimbs[1]));Player_UpdatePhysicsState(b);
     RSDK.SetSpriteAnimation(b->aniFrames,ANI_IDLE,&b->animator,true,0);
+    builderVisibleRespawn(b);
 }
 static void setBuddy(int character){
-    EntityPlayer*p=player();
+    EntityPlayer*p=player();buddyDying=buddyAwayTicks=0;coopDead[1]=coopDeathAge[1]=0;
     for(int slot=4;slot<=5;slot++){if(slot==5&&Desktop_IsOpponent(RSDK_GET_ENTITY(SLOT_PLAYER2,Player)))continue;Entity*e=RSDK_GET_ENTITY_GEN(slot);if(e->classID==Shield->classID)destroyEntity(e);}
     if(character&&Desktop_IsOpponent(RSDK_GET_ENTITY(SLOT_PLAYER2,Player)))removeOneOpponent(RSDK_GET_ENTITY(SLOT_PLAYER2,Player));
     if(!Desktop_IsOpponent(RSDK_GET_ENTITY(SLOT_PLAYER2,Player)))destroyEntitySlot(SLOT_PLAYER2);buddyCharacter=character;
@@ -466,6 +505,8 @@ static void beginDeath(void);
 static void resetPlayer(void);
 static int opponentFloorBlocked(int x,int floor);
 #include "DesktopActors.inc"
+#include "DesktopDeathPresentation.inc"
+static int lifecycleExitOwnsPlayer(EntityPlayer*);
 #include "DesktopOpponent.inc"
 
 static void resetPlayer(void)
@@ -500,16 +541,16 @@ static void resetPlayer(void)
     if(p->lives<=0)p->lives=3;
     standingWindow = NULL;supportY=-1;climbing=0;
     RSDK.SetSpriteAnimation(p->aniFrames, ANI_IDLE, &p->animator, true, 0);
-    resetBuddy();
+    resetBuddy();if(ready)builderVisibleRespawn(p);
 }
 static int rivalDeath(EntityPlayer*p){
  if(rivalWaiting)return 1;if(!hostileCPU||p!=player()||coopDeathPaid)return 0;if(opponentDeathBehavior==0)return 0;if(opponentDeathBehavior==2){removeOpponent();logLine("RIVAL opponents removed on player death");return 0;}int living=0;for(int n=0;n<DESKTOP_OPPONENT_CAPACITY;n++)living+=opponents[n].active&&!opponents[n].dying&&!opponents[n].waitingRespawn&&(!controlledOpponentCoop||!opponents[n].manual)&&!RSDK_GET_ENTITY(opponentSlots[n],Player)->deathType;if(!living)return 0;
  // Boss ownership is handled by co-op rules before this path is entered.
  if(!infiniteLives&&p->lives>0)p->lives--;deaths++;rivalWaiting=1;rivalDeathAge=rivalRespawnRequested=0;
- p->rings=0;p->deathType=0;p->superState=SUPERSTATE_NONE;p->superBlendState=p->superBlendAmount=0;p->isTransforming=false;Player_ChangeCharacter(p,p->characterID);p->state=Player_State_Static;p->nextAirState=p->nextGroundState=StateMachine_None;p->interaction=false;p->onGround=false;p->velocity=(Vector2){0,-fixed(6)};p->groundVel=0;p->visible=true;p->invincibleTimer=p->blinkTimer=0;dragging=climbing=0;ReleaseCapture();RSDK.SetSpriteAnimation(p->aniFrames,ANI_DIE,&p->animator,true,0);RSDK.PlaySfx(Player->sfxHurt,false,255);logLine("RIVAL player one down; waiting for last opponent");return 1;
+ desktopDeathPresentation(p);dragging=climbing=0;releaseGameCapture();logLine("RIVAL player one down; waiting for last opponent");return 1;
 }
 static void rivalTick(void){
- if(!rivalWaiting)return;EntityPlayer*p=player();rivalDeathAge++;if(rivalDeathAge<90){p->position.y+=p->velocity.y;p->velocity.y+=0x3800;}p->visible=rivalDeathAge<90&&p->position.y<fixed(worldH+64);
+ if(!rivalWaiting)return;EntityPlayer*p=player();rivalDeathAge++;if(rivalDeathAge<90){desktopDeathMotion(p);}p->visible=rivalDeathAge<90&&p->position.y<fixed(worldH+64);
  int alive=0,winner=-1;for(int n=0;n<DESKTOP_OPPONENT_CAPACITY;n++)if(opponents[n].active&&!opponents[n].dying&&!opponents[n].waitingRespawn){EntityPlayer*b=RSDK_GET_ENTITY(opponentSlots[n],Player);if(b->classID==Player->classID&&!b->deathType){alive++;winner=n;}}
  if((alive>1&&!rivalRespawnRequested)||rivalDeathAge<60)return;
  EntityPlayer anchor=winner>=0?*RSDK_GET_ENTITY(opponentSlots[winner],Player):*p;if(winner<0){anchor.position=(Vector2){fixed(wx(mainMonitor.left+64)),fixed(worldH-20)};anchor.aniFrames=p->aniFrames;}
@@ -522,17 +563,11 @@ static void beginDeath(void)
     if(respawnTimer || gameOver)return;
     if(coopDeath(p))return;
     if(!bossEncounterRunning()&&rivalDeath(p))return;
-    if(p->deathType==PLAYER_DEATH_DIE_USESFX)RSDK.PlaySfx(Player->sfxHurt,false,255);
     if(!coopDeathPaid&&!infiniteLives && p->lives>0)p->lives--;
-    bossPlayerDied();if(!coopDeathPaid)deaths++;coopDeathPaid=0;respawnTimer=60;dragging=climbing=0;ReleaseCapture();
-    p->deathType=PLAYER_DEATH_NONE;p->state=StateMachine_None;
-    p->nextAirState=p->nextGroundState=StateMachine_None;
-    p->interaction=false;p->onGround=false;p->velocity.x=p->groundVel=0;p->velocity.y=-fixed(6);
-    p->rings=0;p->shield=SHIELD_NONE;p->superState=SUPERSTATE_NONE;
-    p->speedShoesTimer=p->invincibleTimer=p->blinkTimer=0;p->visible=true;
+    bossPlayerDied();if(!coopDeathPaid)deaths++;coopDeathPaid=0;respawnTimer=60;dragging=climbing=0;releaseGameCapture();
+    desktopDeathPresentation(p);if(p->animator.animationID==ANI_DROWN)respawnTimer=120;
     restoreDesktopMusic();
     destroyEntitySlot(Desktop_PlayerAuxSlot(player(),0));
-    RSDK.SetSpriteAnimation(p->aniFrames,ANI_DIE,&p->animator,true,0);
     RSDK.SetEngineState(ENGINESTATE_REGULAR);
 }
 static void setInfinite(int enabled){infiniteLives=enabled;saveOption("InfiniteLives",enabled);if(enabled&&gameOver)resetPlayer();}
@@ -564,11 +599,13 @@ static int opponentFloorBlocked(int x,int floor){int height,angle;return editorF
 #include "DesktopLaunchers.inc"
 #include "DesktopRandomSpawns.inc"
 #include "DesktopBosses.inc"
+#include "DesktopRespawn.inc"
+#include "DesktopSpawnSafety.inc"
 static const char *itemName(int i)
 {
     uint16 id=DebugMode->classIDs[i];
-    if(Platform && id==Platform->classID)return DebugMode->draw[i]==platformLRPreview?"Platform - Left / right":DebugMode->draw[i]==platformUDPreview?"Platform - Up / down":"Platform - Floating";
     if(extraItemNames[i])return extraItemNames[i];
+    if(Platform && id==Platform->classID)return DebugMode->draw[i]==platformLRPreview?"Platform - Left / right":DebugMode->draw[i]==platformUDPreview?"Platform - Up / down":"Platform - Floating";
     if(SpecialRing && id==SpecialRing->classID)return "Big ring (+50 rings)";
 #define NAME(n) if(n && id==n->classID) return #n
     NAME(Ring); NAME(ItemBox); NAME(Spring); NAME(Spikes); NAME(Motobug);
@@ -577,30 +614,16 @@ static const char *itemName(int i)
     NAME(Batbrain); NAME(Rhinobot); NAME(Caterkiller); NAME(BreakableWall);
     NAME(CollapsingPlatform); NAME(Bridge); NAME(SignPost); NAME(COverlay); NAME(CheckerBall); NAME(Splats);
 #undef NAME
-    return "Stage object";
+    const char*bossName=bossDebugLabel(id);return bossName?bossName:"Stage object";
 }
-static void springPreview(void)
-{
-    DebugMode->itemTypeCount=6;
-    RSDK.SetSpriteAnimation(Spring->aniFrames,DebugMode->itemType%6,&DebugMode->animator,true,0);
-    RSDK.DrawSprite(&DebugMode->animator,NULL,false);
-}
-static void springSpawn(void)
-{
-    EntityDebugMode *p=(EntityDebugMode*)SceneInfo->entity;
-    CREATE_ENTITY(Spring,INT_TO_VOID(DebugMode->itemType%6),p->position.x,p->position.y);
-}
-static void spikesPreview(void)
-{
-    DebugMode->itemTypeCount=4;
-    RSDK.SetSpriteAnimation(Spikes->aniFrames,(DebugMode->itemType>>1)&1,&DebugMode->animator,true,0);
-    RSDK.DrawSprite(&DebugMode->animator,NULL,false);
-}
-static void spikesSpawn(void)
-{
-    EntityDebugMode *p=(EntityDebugMode*)SceneInfo->entity;
-    CREATE_ENTITY(Spikes,INT_TO_VOID(DebugMode->itemType%4),p->position.x,p->position.y);
-}
+#include "DesktopPlacement.inc"
+static int springFacing(int type,int facing){return type>=2?(facing&FLIP_X):FLIP_NONE;}
+static int spikeVariant(int variant,int facing){return variant>=2?(variant^(facing&FLIP_X)):variant;}
+static void springPreview(void){RSDK_THIS(DebugMode);DebugMode->itemTypeCount=6;int saved=self->direction,type,flip;debugSpringOrientation(DebugMode->itemType,self->direction,&type,&flip);self->direction=flip;RSDK.SetSpriteAnimation(Spring->aniFrames,type,&DebugMode->animator,true,0);RSDK.DrawSprite(&DebugMode->animator,NULL,false);self->direction=saved;}
+static void springSpawn(void){RSDK_THIS(DebugMode);int type,flip;debugSpringOrientation(DebugMode->itemType,self->direction,&type,&flip);CREATE_ENTITY(Spring,INT_TO_VOID(type|(flip<<8)),self->position.x,self->position.y);}
+static void spikesPreview(void){RSDK_THIS(DebugMode);DebugMode->itemTypeCount=4;int saved=self->direction,type=debugSpikeOrientation(DebugMode->itemType,self->direction);self->direction=type<2?(type&1)*FLIP_Y:type&1;RSDK.SetSpriteAnimation(Spikes->aniFrames,type>>1,&DebugMode->animator,true,0);RSDK.DrawSprite(&DebugMode->animator,NULL,false);self->direction=saved;}
+static void spikesSpawn(void){RSDK_THIS(DebugMode);CREATE_ENTITY(Spikes,INT_TO_VOID(debugSpikeOrientation(DebugMode->itemType,self->direction)),self->position.x,self->position.y);}
+static void flasherPreview(void){RSDK_THIS(DebugMode);int saved=self->direction;self->direction=FLIP_NONE;FlasherMKII_DebugDraw();self->direction=saved;}
 static void previewPlatform(int mode)
 {
     DebugMode->itemTypeCount=platformStyleCount;
@@ -714,8 +737,9 @@ static void loadExtraItems(void){
     EXTRA(Woodrow,"PSZ1","Press Garden - Woodrow");EXTRA(Dango,"SSZ1","Stardust Speedway - Dango");EXTRA(Kabasira,"SSZ1","Stardust Speedway - Kabasira");
     EXTRA(Blastoid,"HCZ","Hydrocity - Blastoid");EXTRA(Vultron,"MSZ","Mirage Saloon - Vultron");
     EXTRA(Octus,"OOZ1","Oil Ocean - Octus");EXTRA(Fireworm,"LRZ1","Lava Reef - Fireworm");
-    EXTRA(MatryoshkaBom,"MMZ","Metallic Madness - Matryoshka Bom");EXTRA(FlasherMKII,"TMZ1","Titanic Monarch - Flasher MKII");
+    EXTRA(MatryoshkaBom,"MMZ","Metallic Madness - Matryoshka Bom");EXTRA(FlasherMKII,"TMZ1","Titanic Monarch - Flasher MKII");if(FlasherMKII)for(int n=0;n<DebugMode->itemCount;n++)if(DebugMode->classIDs[n]==FlasherMKII->classID)DebugMode->draw[n]=flasherPreview;
 #undef EXTRA
+    desktopSignRegister();desktopCPZRegister();
     int enemyIndex=DebugMode->itemCount;DebugMode_AddObject(Player->classID,opponentPreview,opponentSpawn);extraItemNames[enemyIndex]="Opponent character";
 }
 static void bigRingPreview(void)
@@ -752,7 +776,7 @@ static void spawnAt(int index, int x, int y)
     DebugMode->itemTypeCount=1;
     StateMachine_Run(DebugMode->draw[index]); // initializes type count just as the real debug preview does
     if(DebugMode->itemType>=DebugMode->itemTypeCount)DebugMode->itemType=0;
-    StateMachine_Run(DebugMode->spawn[index]);
+    int automatic=debugPlacementAutomatic;debugPlacementAutomatic=1;desktopDebugSpawn(index);debugPlacementAutomatic=automatic;
     p->position=savedPos; p->classID=savedClass;
     SceneInfo->entity=savedEntity; SceneInfo->entitySlot=savedSlot;
     DebugMode->itemID=oldItem;
@@ -772,17 +796,28 @@ static int randomVariantCount(int index){
  SceneInfo->entity=(Entity*)&dummy;DebugMode->itemID=index;DebugMode->itemType=0;DebugMode->itemTypeCount=1;RSDK.DrawSprite=randomPreviewNoDraw;StateMachine_Run(DebugMode->draw[index]);counts[index]=MAX(1,DebugMode->itemTypeCount);
  RSDK.DrawSprite=draw;DebugMode->itemID=id;DebugMode->itemType=type;DebugMode->itemTypeCount=count;DebugMode->animator=anim;SceneInfo->entity=save;SceneInfo->entitySlot=slot;return counts[index];
 }
+static int springboardBaseOffset(void){
+ static int loaded,bottom;static uint16 resource;if(!Springboard||!nativeSpriteFrame)return 0;if(loaded&&resource==Springboard->aniFrames)return bottom;Animator a={0};RSDK.SetSpriteAnimation(Springboard->aniFrames,0,&a,true,3);const SpriteFrame*f=nativeSpriteFrame(&a);if(!f)return 0;int(*opaque)(const void*)=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_SpriteOpaqueBottom");bottom=opaque?opaque(&a):f->pivotY+f->height;if(bottom==-999)bottom=f->pivotY+f->height;resource=Springboard->aniFrames;loaded=1;return bottom;
+}
+static int springboardFloorY(int x,int y){
+ int floor=worldH;POINT point={originX+(int)(x*scaleX),originY+(int)(y*scaleY)};MONITORINFO mi={sizeof(mi)};if(GetMonitorInfo(MonitorFromPoint(point,MONITOR_DEFAULTTONEAREST),&mi))floor=MIN(floor,wy(mi.rcMonitor.bottom));
+ if(windowCollision)for(int n=0;n<surfaceCount;n++){Surface*w=&surfaces[n];if(w->taskbar&&x>=w->l&&x<w->rgt&&w->b>=floor-4)floor=MIN(floor,w->t);}
+ int base=springboardBaseOffset();if(y+base>=floor-2)return floor-base;return y;
+}
 static RECT randomDisplayRects[32];static int randomDisplayCount;
 static BOOL CALLBACK randomDisplayRect(HMONITOR m,HDC dc,LPRECT rect,LPARAM data){if(randomDisplayCount<32){RECT r={MAX(24,wx(rect->left)+24),MAX(24,wy(rect->top)+24),MIN(worldW-24,wx(rect->right)-24),MIN(worldH-24,wy(rect->bottom)-24)};if(r.right>r.left&&r.bottom>r.top)randomDisplayRects[randomDisplayCount++]=r;}return TRUE;}
 static void randomDisplayPoint(int*x,int*y){randomDisplayCount=0;EnumDisplayMonitors(NULL,NULL,randomDisplayRect,0);int total=0;for(int n=0;n<randomDisplayCount;n++){RECT*r=&randomDisplayRects[n];total+=(r->right-r->left)*(r->bottom-r->top);}int pick=spawnChoice(total);for(int n=0;n<randomDisplayCount;n++){RECT*r=&randomDisplayRects[n];int area=(r->right-r->left)*(r->bottom-r->top);if(pick<area){*x=r->left+pick%(r->right-r->left);*y=r->top+pick/(r->right-r->left);return;}pick-=area;}*x=spawnRange(24,worldW-24);*y=spawnRange(24,worldH-24);}
 // Independent event rolls, scaled so changing the item interval preserves rarity.
+static int randomVariantEnabled(int item,int variant){return item>=0&&item<DEBUGMODE_OBJECT_COUNT&&variant>=0&&variant<256&&!(randomVariantExcluded[item][variant>>3]&(1<<(variant&7)));}
+static int randomVariantChoices(int item){int enabled=0;for(int v=0;v<randomVariantCount(item);v++)enabled+=randomVariantEnabled(item,v);return enabled;}
+static int randomVariantPick(int item){int choices=randomVariantChoices(item);if(!choices)return -1;int pick=spawnChoice(choices);for(int v=0;v<randomVariantCount(item);v++)if(randomVariantEnabled(item,v)&&!pick--)return v;return -1;}
 static int randomOpponentKind(double seconds){double roll=spawnRandomBits()*(1800.0/4294967296.0);if(roll<seconds)return 1;if(roll<seconds*3){const int kinds[]={0,2,3,4,5};return kinds[spawnChoice(5)];}return -1;}
 // Deliberate surface rolls supplement the unrestricted random positions.
 static int randomSurfaceSpringFlip;
 static int randomSurfacePoint(int index,int*variant,int*x,int*y,int roll){
  randomSurfaceSpringFlip=-1;int cls=DebugMode->classIDs[index],spring=Spring&&cls==Spring->classID,spikes=Spikes&&cls==Spikes->classID,bumper=WallBumper&&cls==WallBumper->classID,hand=HandLauncher&&cls==HandLauncher->classID,booster=SpeedBooster&&cls==SpeedBooster->classID;
  if(roll<5){
-  int floor=worldH;for(int n=0;n<randomDisplayCount;n++){RECT*r=&randomDisplayRects[n];if(*x>=r->left&&*x<r->right&&*y>=r->top&&*y<r->bottom){floor=r->bottom+24;break;}}
+  int floor=displayDesktopFloorAt(*x,*y,worldH,NULL,NULL);if(floor<0)return 0;
   for(int n=0;n<surfaceCount;n++){Surface*w=&surfaces[n];if(w->taskbar&&*x>=w->l&&*x<w->rgt&&w->t<floor&&w->b>=floor-4)floor=w->t;}
   int foot=16;if(Ring&&cls==Ring->classID)foot=8;else if(Platform&&cls==Platform->classID)foot=8;else if(Technosqueek&&cls==Technosqueek->classID)foot=4;else if(StarPost&&cls==StarPost->classID)foot=20;else if(Octus&&cls==Octus->classID)foot=13;else if(Player&&cls==Player->classID)foot=20;
   if(spring){*variant%=2;foot=8;}else if(spikes)*variant=0;else if(bumper){*variant=3;foot=0;}else if(hand){*variant%=2;foot=0;}else if(booster){*variant%=2;foot=0;}
@@ -806,36 +841,51 @@ static void changeDesktopCharacter(int character){
  EntityExplosion*fx=CREATE_ENTITY(Explosion,INT_TO_VOID(EXPLOSION_ENEMY),at.x,at.y);fx->drawGroup=Zone->objectDrawGroup[1];RSDK.PlaySfx(ItemBox->sfxPowerDown,false,255);
  SceneInfo->entity=save;SceneInfo->entitySlot=slot;saveInteger("Character",character);
 }
+static void changeDesktopBuddy(int character){
+ if(character==buddyCharacter)return;
+ EntityPlayer old={0};int existing=buddyCharacter&&RSDK_GET_ENTITY(SLOT_PLAYER2,Player)->classID==Player->classID;if(existing)old=*RSDK_GET_ENTITY(SLOT_PLAYER2,Player);
+ setBuddy(character);if(!character)return;EntityPlayer*b=RSDK_GET_ENTITY(SLOT_PLAYER2,Player);
+ if(existing&&!old.deathType&&old.interaction){b->position=old.position;b->velocity=old.velocity;b->groundVel=old.groundVel;b->direction=old.direction&FLIP_X;b->rings=old.rings;b->onGround=old.onGround;b->state=old.onGround?Player_State_Ground:Player_State_Air;RSDK.SetSpriteAnimation(b->aniFrames,old.onGround?ANI_IDLE:ANI_JUMP,&b->animator,true,0);builderVisibleRespawn(b);}
+ Entity*saved=SceneInfo->entity;uint16 slot=SceneInfo->entitySlot;SceneInfo->entity=(Entity*)b;SceneInfo->entitySlot=SLOT_PLAYER2;
+ EntityExplosion*fx=CREATE_ENTITY(Explosion,INT_TO_VOID(EXPLOSION_ENEMY),b->position.x,b->position.y);fx->drawGroup=Zone->objectDrawGroup[1];RSDK.PlaySfx(ItemBox->sfxPowerDown,false,255);SceneInfo->entity=saved;SceneInfo->entitySlot=slot;
+}
 static void randomItemSpawnsTick(int liveObjects){
  ULONGLONG now=GetTickCount64();if(DebugMode->debugActive||respawnTimer||gameOver){randomItemDeadline=0;return;}
  if(randomSpawnSeconds){if(!randomItemDeadline)randomItemDeadline=nextSpawnDeadline(0,now,randomSpawnSeconds);if(now>=randomItemDeadline){if(!randomPending[0])randomPending[0]=randomBatchCount[0];randomItemDeadline=nextSpawnDeadline(randomItemDeadline,now,randomSpawnSeconds);}}
  else randomItemDeadline=0;
  int budget=4;while(randomPending[0]&&budget--){randomPending[0]--;if(liveObjects>=DESKTOP_SPAWN_LIMIT||!desktopSpawnAllowed()||!DebugMode->itemCount){randomPending[0]=0;return;}
  int candidates[DEBUGMODE_OBJECT_COUNT],eligible=0,freeOpponent=0;for(int n=0;n<DESKTOP_OPPONENT_CAPACITY;n++)if(!opponents[n].active&&(opponentSlots[n]!=SLOT_PLAYER2||!buddyCharacter))freeOpponent=1;
- int opponentItem=-1;for(int n=0;n<DebugMode->itemCount;n++){if(randomExcluded[n])continue;if(DebugMode->classIDs[n]==Player->classID)opponentItem=n;else candidates[eligible++]=n;}
+ int opponentItem=-1;for(int n=0;n<DebugMode->itemCount;n++){if(randomExcluded[n]||!randomItemAllowed(n)||!randomVariantChoices(n))continue;if(DebugMode->classIDs[n]==Player->classID)opponentItem=n;else candidates[eligible++]=n;}
  int rare=freeOpponent&&opponentItem>=0?randomOpponentKind((randomSpawnSeconds?randomSpawnSeconds:1.0)/MAX(1,randomBatchCount[0])):-1;
- if(!eligible&&opponentItem>=0&&freeOpponent)rare=spawnChoice(6);if(!eligible&&rare<0){randomPending[0]=0;return;}
- int index=rare>=0?opponentItem:candidates[spawnChoice(eligible)],count=randomVariantCount(index),variant=rare>=0?rare:spawnChoice(count),x,y;randomDisplayPoint(&x,&y);randomSurfacePoint(index,&variant,&x,&y,spawnChoice(100));spawnVariant(index,variant,x,y);liveObjects++;
+ if(rare>=0&&!randomVariantEnabled(opponentItem,rare))rare=-1;
+ if(!eligible&&opponentItem>=0&&freeOpponent)rare=randomVariantPick(opponentItem);if(!eligible&&rare<0){randomPending[0]=0;return;}
+ int index=rare>=0?opponentItem:candidates[spawnChoice(eligible)],count=randomVariantCount(index),variant=rare>=0?rare:randomVariantPick(index),x,y;randomDisplayPoint(&x,&y);int oldX=x,oldY=y,oldVariant=variant;randomSurfacePoint(index,&variant,&x,&y,spawnChoice(100));if(!randomVariantEnabled(index,variant)){variant=oldVariant;x=oldX;y=oldY;randomSurfaceSpringFlip=-1;}spawnVariant(index,variant,x,y);liveObjects++;
  if(randomSurfaceSpringFlip>=0){foreach_all(Spring,spring){if(spring->position.x==fixed(x)&&spring->position.y==fixed(y)){spring->flipFlag=randomSurfaceSpringFlip;spring->direction=randomSurfaceSpringFlip?FLIP_X:FLIP_NONE;spring->velocity.x=randomSurfaceSpringFlip?-abs(spring->velocity.x):abs(spring->velocity.x);}}}
  if(testMode){char msg[200];snprintf(msg,sizeof(msg),"RANDOM SPAWN time=%llu interval=%.3f item=%d class=%d variant=%d/%d pos=%d,%d",(unsigned long long)now,randomSpawnSeconds,index,DebugMode->classIDs[index],variant,count,x,y);logLine(msg);}
  }
 }
 #include "DesktopSpawnUI.inc"
+#include "DesktopGameScale.inc"
+#include "DesktopDisplayUI.inc"
+#include "DesktopDebugFacing.inc"
+#include "DesktopDebugCategories.inc"
 #include "DesktopDebugCaption.inc"
 #include "DesktopSpawnTests.inc"
 static void clearItems(void)
 {
     randomPending[0]=randomPending[1]=randomPending[2]=0;
-    dragItemSlot=-1;ReleaseCapture();
+    dragItemSlot=-1;releaseGameCapture();
     for(int s=RESERVE_ENTITY_COUNT;s<ENTITY_COUNT;s++) {
         Entity *e=RSDK_GET_ENTITY_GEN(s);
-        if(e->classID) destroyEntity(e);
+        if(e->classID){desktopLevelObjectDelete(e);destroyEntity(e);}
     }
     removeBosses();removeOpponent();spawned=0;
 }
 static void quitNow(void)
 {
     static int cleaned;if(cleaned)ExitProcess(0);cleaned=1;
+    menuClockStop();
+    performanceReportStop();
     backgroundStop();
     if(testMode)remove("test-command.txt");
     Shell_NotifyIconA(NIM_DELETE,&tray);
@@ -847,7 +897,7 @@ static void quitNow(void)
 #include "DesktopMultiplayer.inc"
 static void quit(void){lifecycleRequestExit();}
 static void sortSettingsMenu(HMENU m){MENUITEMINFOA entries[128];char labels[128][160];int count=GetMenuItemCount(m);count=MIN(count,128);for(int i=0;i<count;i++){memset(&entries[i],0,sizeof(entries[i]));entries[i].cbSize=sizeof(entries[i]);entries[i].fMask=MIIM_FTYPE|MIIM_STATE|MIIM_ID|MIIM_SUBMENU|MIIM_STRING;entries[i].dwTypeData=labels[i];entries[i].cch=159;GetMenuItemInfoA(m,i,TRUE,&entries[i]);if(entries[i].fType&MFT_SEPARATOR){count=i;break;}}for(int i=0;i<count;i++)for(int j=i+1;j<count;j++)if(_stricmp(entries[i].dwTypeData,entries[j].dwTypeData)>0){MENUITEMINFOA temp=entries[i];entries[i]=entries[j];entries[j]=temp;}for(int i=0;i<count;i++)RemoveMenu(m,0,MF_BYPOSITION);for(int i=0;i<count;i++)InsertMenuItemA(m,i,TRUE,&entries[i]);}
-static const char informationText[]="SONIC WINDOWS MANIA 1.2 PREVIEW 8\n\nDESKTOP PLAY\nRight-click a character or Mania stats to open settings. Click a character or placed item to focus keyboard controls; click another app to release focus. Gameplay continues while you use other apps.\n\nWindows, the visible taskbar, desktop context menus and the desktop selection rectangle can act as surfaces. Drag characters and supported objects with the mouse. Spawn dummy tab creates a movable, resizable window; right-click its title bar to change its color.\n\nMULTIPLAYER AND OPPONENTS\nUp to five players can join. Enable the buddy's controller option or press an action button on a controller to take over a spawned opponent. Each controller controls one character; controlled characters have separate Mania stats.\n\nCPU buddies follow you and can hit opponents. Opponents can fight other characters. Controlled buddies have unlimited lives; controlled opponents have one life. Neither teleports back automatically while controlled. Cooperation, S monitor and opponent respawn options are available in the menu. The main Opponents menu groups spawning, removal, controller and cooperation settings. Its When player dies options let you respawn normally while opponents remain (initial setting), wait for the battle to finish, or despawn opponents when player one dies.\n\nBOSSES AND BOSS RUSH\nChoose a boss from the zone categories in the right-click menu. Some desktop encounters begin when you step onto their starter platform; window encounters transport players automatically. Middle-click a boss to remove it and end an active rush.\n\nNormal and hard boss rush follow act order. Random boss rush selects five encounters. Normal and random rush give each player three rings at the start and between bosses. Hard rush starts with one ring and provides no recovery rings.\n\nWith multiple controlled players, a fight continues while anyone is alive. Fallen cooperative teammates return between bosses. Controlled-opponent cooperation, S monitor and respawn options are available in the multiplayer settings. Completing a rush returns characters from super form and plays their victory animations.\n\nITEMS AND BUILDING\nUse Debug mode for items, enemies and platforms. Captions beneath the preview identify the selected item and variant. Level building offers terrain from the game's acts; Simple level builder provides ready-made pieces, ramps and loops. Enable Snap ramps to windows to connect ramps to window surfaces.\n\nSave, load, undo and clear terrain through Level building > Level builder. Terrain pieces can overlap. All groups chunks into vertical sections. Whole-section placement is optional. Moving or erasing a piece reveals the terrain beneath it. Layout saves include builder terrain, not ordinary debug items. Activated checkpoints set each character's respawn position until removed.\n\nSOUND, BACKGROUNDS AND SETTINGS\nSound settings controls music, effects, mute and intro/exit audio. Visual settings controls animated backgrounds, stage rotation, scroll speed and startup animations. Background scrolling can follow player movement or run automatically.\n\nAbilities and Behavior contain movement, window interaction, auto run and random spawn options. Random spawns in the main menu opens a configuration window for each mode. Choose item types, an item count, and an optional repeat interval (minimum 0.1 seconds). Create now spawns one batch; Apply saves without closing; Stop cancels spawning for that mode; OK saves and closes. Stop all random spawns stops every mode. Preferences save automatically. Pause in the main menu pauses gameplay. Information.txt is also included in the application folder.\n\nQUICK CONTROLS\nArrows: move / look / crouch\nSpace: jump; Down + Space: spin dash\nV: super form when enabled and eligible\nController top face button (Xbox Y / Switch X): super form\nR: reset the main character\nF8: toggle keyboard control\nCtrl+Alt+F12: exit\n\nMouse drag: pick up characters or supported objects\nRight-click a character or stats: settings\nMiddle-click an item, terrain piece or boss: remove\n\nX: enter / leave item debug mode\nDebug arrows: move the placement preview\nDebug A / D: next / previous item\nDebug S: cycle variants\nDebug Space or Z: place\n\nE: enter / leave level builder\nBuilder arrows: move the placement preview\nBuilder L / P: next / previous act\nBuilder A: cycle categories\nBuilder S / D: next / previous piece\nBuilder Space or Z: place\nBuilder Backspace: erase at the preview\nBuilder U: undo terrain edit\nHold A, S or D for one second to cycle faster.\n\nCREDITS\nProject direction, release artwork and gameplay recordings: DesktopDash.\nInspired by the original Sonic WindowsZone desktop toy.\nSonic Mania characters, artwork and audio belong to their original creators and use your local game data. Sonic Windows Mania is an unofficial fan project, not affiliated with or endorsed by SEGA.\nNative game/engine decompilation: Rubberduckycooly, RMGRich and contributors.\nInfinity HUD icon: Icons8 - https://icons8.com\nSee CREDITS.txt and LICENSES.md for full credits and license information.\n";
+static const char informationText[]="SONIC WINDOWS MANIA 1.3\n\nDESKTOP PLAY\nRight-click a character or Mania stats to open settings. Click a character or placed item to focus keyboard controls; click another app to release focus. Gameplay continues while you use other apps.\n\nWindows, the visible taskbar, desktop context menus and the desktop selection rectangle can act as surfaces. Drag characters and supported objects with the mouse. Spawn dummy tab creates a movable, resizable window; right-click its title bar to change its color.\n\nMULTIPLAYER AND OPPONENTS\nUp to five players can join. Enable the buddy's controller option or press an action button on a controller to take over a spawned opponent. Each controller controls one character; controlled characters have separate Mania stats.\n\nCPU buddies follow you and can hit opponents. Opponents can fight other characters. Controlled buddies have unlimited lives; controlled opponents have one life. Neither teleports back automatically while controlled. Cooperation, S monitor and opponent respawn options are available in the menu. The main Opponents menu groups spawning, removal, controller and cooperation settings. Its When player dies options let you respawn normally while opponents remain (initial setting), wait for the battle to finish, or despawn opponents when player one dies.\n\nBOSSES AND BOSS RUSH\nChoose a boss from the zone categories in the right-click menu. Some desktop encounters begin when you step onto their starter platform; window encounters transport players automatically. Middle-click a boss to remove it and end an active rush.\n\nNormal and hard boss rush follow act order. Random boss rush selects five encounters. Normal and random rush give each player three rings at the start and between bosses. Hard rush starts with one ring and provides no recovery rings.\n\nWith multiple controlled players, a fight continues while anyone is alive. Fallen cooperative teammates return between bosses. Controlled-opponent cooperation, S monitor and respawn options are available in the multiplayer settings. Completing a rush returns characters from super form and plays their victory animations. Multiple bosses (will break things) allows desktop bosses of the same or different types to fight together. Heavy Gunner copies share one scrolling stage. Tab encounters remain exclusive. Shared scenery and scripted effects can interfere. Boss rushes stay sequential.\n\nITEMS AND BUILDING\nUse Debug mode for items, enemies and level objects. Normal contains the full catalogue: items, enemies grouped by zone, then level objects. Tab switches Debug categories. Controls show for three seconds when Debug opens. While browsing categories they stay visible until you return to Normal, then fade after three seconds. Random items includes ordinary objects from every Debug category; bosses are excluded. Chemical Plant objects are available individually, with original movement variants. Matching syringe links connect tipping platforms. Green Hill adds authored zip lines and moving platforms. Breakable and collapsing terrain, burnable spike logs and movement helpers accompany their original supported act pieces. Signposts offer a grounded finish celebration, spin-only, airborne bonus and airborne spin-only variants. Signposts trigger from either direction; the airborne variant launches when passed. Bounce it for 100 points per hit. Captions beneath the preview identify the selected item and variant. Level building offers terrain from the game's acts; Simple level builder provides ready-made pieces, ramps and loops. Enable Snap ramps to windows to connect ramps to window surfaces.\n\nSave, load, undo, redo and clear terrain through Level building. Simple and Normal level builder contain the piece catalogues. Terrain pieces can overlap. All groups chunks into vertical sections. Whole-section placement is optional. Delete all tiles is in the Level building menu. Moving or erasing a piece reveals the terrain beneath it. Save layout and Load layout offer five separate slots, available after restarting. Slot 1 keeps the existing DesktopLevel.bin; the other slots use separate files beside the application. Clear layout deletes a selected saved slot. Delete all tiles clears the current build. Layout saves include builder terrain, water and slime, not ordinary debug items. Act sections do not duplicate objects available in Debug; terrain-bound transport controls accompany supported sections. Activated checkpoints set each character's respawn position until removed.\n\nWater blocks offer still pools, animated waves or the rippled tile surface. Purple Chemical Plant water has still and animated-surface variants. Chemical liquid offers harmful blue, normal bounce and high bounce; syringes change its behavior. Water is listed only for acts that contain it. Slime is saved with the layout. Drag any exposed part to move one; middle-click an exposed part to remove it. Newly placed advanced sections carry authored water where supported. Native decoration sequences animate; static props remain static.\n\nSOUND, BACKGROUNDS AND SETTINGS\nSound settings controls music, effects, mute and intro/exit audio. Visual settings controls animated backgrounds, stage rotation, scroll speed and startup animations. Background scrolling can follow player movement at the selected game scale or run automatically.\n\nAbilities and Behavior contain movement, window interaction, auto run and random spawn options. Random spawns in the main menu opens a configuration window for each mode. Choose item types, an item count, and an optional repeat interval (minimum 0.1 seconds). Item arrows select eligible variants. Stop all random spawns stops every mode. Display settings groups game scale and Play on display selection; restart after saving either. Desktop floors in Behavior settings lists active displays. Disabled floors become death pits. Spawning uses nearby standable ground, or a falling entry when none is available. Character groups player selection, buddy selection and Buddy settings. Buddy exits with player starts enabled. Each character leaves using native animations; the scene fades after the last departing character leaves the screen. Preferences save automatically. Pause in the main menu pauses gameplay. Start / Stop performance report records a local CSV in PerformanceReports for troubleshooting. Information.txt is also included in the application folder.\n\nQUICK CONTROLS\nArrows: move / look / crouch\nSpace: jump; Down + Space: spin dash\nV: super form when enabled and eligible\nController top face button (Xbox Y / Switch X): super form\nR: reset the main character\nF8: toggle keyboard control\nCtrl+Alt+F12: exit\n\nMouse drag: pick up characters or supported objects\nRight-click a character or stats: settings\nMiddle-click an item, terrain piece or boss: remove\n\nX: enter / leave item debug mode\nDebug arrows: move the placement preview\nDebug Tab: cycle categories\nDebug A / D: next / previous item\nDebug S: cycle variants\nDebug C: rotate; left/right for upright objects\nDebug Space or Z: place\n\nE: enter / leave level builder\nBuilder arrows: move the placement preview\nBuilder L / P: next / previous act\nBuilder A: cycle categories\nBuilder S / D: next / previous piece\nBuilder Space or Z: place\nBuilder Backspace: erase at the preview\nBuilder U: undo terrain edit\nBuilder Y: redo terrain edit\nHold selection keys to speed up after one second, then again after three seconds.\n\nCREDITS\nProject direction, release artwork and gameplay recordings: DesktopDash.\nInspired by the original Sonic WindowsZone desktop toy.\nSonic Mania characters, artwork and audio belong to their original creators and use your local game data. Sonic Windows Mania is an unofficial fan project, not affiliated with or endorsed by SEGA.\nNative game/engine decompilation: Rubberduckycooly, RMGRich and contributors.\nInfinity HUD icon: Icons8 - https://icons8.com\nSee CREDITS.txt and LICENSES.md for full credits and license information.\n";
 static HWND informationWindow;
 static LRESULT CALLBACK informationProc(HWND h,UINT msg,WPARAM w,LPARAM l){
  switch(msg){case WM_CREATE:{size_t size=strlen(informationText);char*text=malloc(size*2+1);if(!text)return -1;size_t out=0;for(size_t n=0;n<size;n++){if(informationText[n]=='\n')text[out++]='\r';text[out++]=informationText[n];}text[out]=0;HWND edit=CreateWindowExA(WS_EX_CLIENTEDGE,"EDIT",text,WS_CHILD|WS_VISIBLE|WS_VSCROLL|ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL,12,12,600,600,h,(HMENU)1,GetModuleHandle(NULL),NULL);free(text);if(!edit)return -1;SendMessage(edit,WM_SETFONT,(WPARAM)GetStockObject(DEFAULT_GUI_FONT),TRUE);SendMessage(edit,EM_SETSEL,0,0);return 0;}
@@ -963,22 +1013,31 @@ static HMENU buildSettingsMenu(void)
     AppendMenuA(m,MF_STRING|(DebugMode->debugActive&&!editorMode?MF_CHECKED:0),2,"Debug mode\tX");
     AppendMenuA(musicSettings,MF_STRING|(bossMusicEnabled?MF_CHECKED:0),95,"Boss music");
     AppendMenuA(musicSettings,MF_STRING|(superMusicEnabled?MF_CHECKED:0),31,"Super form music");AppendMenuA(abilities,MF_STRING|(superFlight?MF_CHECKED:0),32,"Super Sonic flight");
-    HMENU ed=CreatePopupMenu();AppendMenuA(ed,MF_STRING|(editorMode?MF_CHECKED:0),24,"Build mode\tE");
+    HMENU ed=CreatePopupMenu();
+
     for(int act=0;act<editorActCount();){const char*zone=editorActZone(act);HMENU zoneMenu=CreatePopupMenu();
         do{HMENU tiles=CreatePopupMenu();int categories[]={0,1,2};
             
             for(int n=0;n<3;n++)AppendMenuA(tiles,MF_STRING,1400+act*10+categories[n],editorCategories[categories[n]]);
-            if(act<2){AppendMenuA(tiles,MF_STRING,1400+act*10+3,"Bridges");AppendMenuA(tiles,MF_STRING,1400+act*10+4,"Props / decorations");}
-            AppendMenuA(tiles,MF_STRING,1400+act*10+7,"All");
+            if(act<2)AppendMenuA(tiles,MF_STRING,1400+act*10+3,"Bridges");if(editorDecorationPath(act))AppendMenuA(tiles,MF_STRING,1400+act*10+4,"Props / decorations");
+            AppendMenuA(tiles,MF_STRING,1400+act*10+7,"All");if(editorHasWater&&editorHasWater(act))AppendMenuA(tiles,MF_STRING,1400+act*10+8,"Water / chemical slime");
             AppendMenuA(zoneMenu,MF_POPUP,(UINT_PTR)tiles,editorActName(act));act++;
         }while(act<editorActCount()&&!strcmp(editorActZone(act),zone));AppendMenuA(ed,MF_POPUP,(UINT_PTR)zoneMenu,zone);
     }
     AppendMenuA(ed,MF_STRING,33,"Next act\tL");AppendMenuA(ed,MF_STRING,34,"Previous act\tP");AppendMenuA(ed,MF_STRING,29,"Previous piece\tD");AppendMenuA(ed,MF_STRING,30,"Next piece\tS");
     AppendMenuA(ed,MF_STRING|(editorWholeSection?MF_CHECKED:0),25131,"All: place entire vertical section");
-    AppendMenuA(ed,MF_STRING|(snapRamps?MF_CHECKED:0),35,"Snap ramps to windows");AppendMenuA(ed,MF_STRING,25,"Save layout");AppendMenuA(ed,MF_STRING,26,"Load layout");AppendMenuA(ed,MF_STRING,28,"Undo terrain edit\tU");AppendMenuA(ed,MF_STRING,27,"Clear layout");AppendMenuA(building,MF_POPUP,(UINT_PTR)ed,"Level builder");
-    HMENU simple=CreatePopupMenu();int oldAct=editorAct;editorSelectAct(0);for(int v=0;v<editorCount(3);v++)AppendMenuA(simple,MF_STRING,20000+v,editorStampName(editorStamp(3,v)));editorSelectAct(oldAct);AppendMenuA(simple,MF_STRING,1403,"Bridges");AppendMenuA(simple,MF_STRING,1404,"Props / decorations");AppendMenuA(simple,MF_STRING|(snapRamps?MF_CHECKED:0),35,"Snap ramps to windows");AppendMenuA(building,MF_POPUP,(UINT_PTR)simple,"Simple level builder");
+
+    HMENU saveLayouts=CreatePopupMenu(),loadLayouts=CreatePopupMenu(),clearLayouts=CreatePopupMenu();
+    for(int slot=0;slot<5;slot++){char label[24],path[MAX_PATH];snprintf(label,sizeof(label),"Slot %d",slot+1);AppendMenuA(saveLayouts,MF_STRING,25500+slot,label);int exists=editorLayoutSlotPath(path,sizeof(path),slot)&&GetFileAttributesA(path)!=INVALID_FILE_ATTRIBUTES;AppendMenuA(loadLayouts,MF_STRING|(exists?0:MF_GRAYED),25510+slot,label);AppendMenuA(clearLayouts,MF_STRING|(exists?0:MF_GRAYED),25550+slot,label);}
+    AppendMenuA(building,MF_POPUP,(UINT_PTR)ed,"Normal level builder");
+    HMENU simple=CreatePopupMenu();int oldAct=editorAct;editorSelectAct(0);for(int v=0;v<editorCount(3);v++)AppendMenuA(simple,MF_STRING,20000+v,editorStampName(editorStamp(3,v)));editorSelectAct(oldAct);AppendMenuA(simple,MF_STRING,25133,"Water block (still pool)");AppendMenuA(simple,MF_STRING,25135,"Water block (animated surface)");AppendMenuA(simple,MF_STRING,25136,"Water block (rippled surface)");AppendMenuA(simple,MF_STRING,25520,"Purple chemical water (still pool)");AppendMenuA(simple,MF_STRING,25521,"Purple chemical water (animated surface)");AppendMenuA(simple,MF_STRING,25137,"Chemical slime (normal bounce)");AppendMenuA(simple,MF_STRING,25138,"Chemical slime (high bounce)");AppendMenuA(simple,MF_STRING,25139,"Chemical liquid (harmful blue)");AppendMenuA(simple,MF_STRING,1403,"Bridges");AppendMenuA(simple,MF_STRING,1404,"Props / decorations");AppendMenuA(building,MF_POPUP,(UINT_PTR)simple,"Simple level builder");
+    AppendMenuA(building,MF_SEPARATOR,0,NULL);
+    AppendMenuA(building,MF_STRING|(editorMode?MF_CHECKED:0),24,"Build mode\tE");
+    AppendMenuA(building,MF_POPUP,(UINT_PTR)saveLayouts,"Save layout");AppendMenuA(building,MF_POPUP,(UINT_PTR)loadLayouts,"Load layout");AppendMenuA(building,MF_POPUP,(UINT_PTR)clearLayouts,"Clear layout");
+    AppendMenuA(building,MF_STRING|(editorUndoCount?0:MF_GRAYED),28,"Undo terrain edit\tU");AppendMenuA(building,MF_STRING|(editorRedoCount?0:MF_GRAYED),25530,"Redo terrain edit\tY");
+    AppendMenuA(building,MF_STRING|(snapRamps?MF_CHECKED:0),35,"Snap ramps to windows");
     AppendMenuA(behavior,MF_STRING|(windowCollision?MF_CHECKED:0),3,"Windows are solid");
-    AppendMenuA(behavior,MF_STRING|(behindFocusedWindow?MF_CHECKED:0),25132,"Behind focused window");
+    AppendMenuA(behavior,MF_STRING|(behindFocusedWindow?MF_CHECKED:0),25132,"Behind focused window");AppendMenuA(behavior,MF_STRING,25490,"Desktop floors...");
     AppendMenuA(behavior,MF_STRING|(itemsFollowTaskbar?MF_CHECKED:0),25130,"Items follow taskbar");
     HMENU run=CreatePopupMenu();const char*runLabels[]={"Off","Forward (facing direction)","Right","Left"};for(int n=0;n<4;n++)AppendMenuA(run,MF_STRING|(autoRunMode==n?MF_CHECKED:0),40+n,runLabels[n]);AppendMenuA(behavior,MF_POPUP,(UINT_PTR)run,"Auto run");
     HMENU onDeath=CreatePopupMenu();AppendMenuA(onDeath,MF_STRING|(opponentDeathBehavior==0?MF_CHECKED:0),25120,"Respawn normally; keep opponents");AppendMenuA(onDeath,MF_STRING|(opponentDeathBehavior==1?MF_CHECKED:0),25121,"Wait for battle to finish");AppendMenuA(onDeath,MF_STRING|(opponentDeathBehavior==2?MF_CHECKED:0),25122,"Despawn opponents");AppendMenuA(behavior,MF_POPUP,(UINT_PTR)onDeath,"Opponents when player dies");
@@ -1011,14 +1070,15 @@ static HMENU buildSettingsMenu(void)
     HMENU zoneMenu=NULL;const char*zoneName=NULL;
     for(int i=0;i<BOSS_COUNT;i++){if(!zoneName||strcmp(zoneName,bossCatalogue[i].zone)){zoneName=bossCatalogue[i].zone;zoneMenu=CreatePopupMenu();AppendMenuA(bosses,MF_POPUP,(UINT_PTR)zoneMenu,zoneName);}AppendMenuA(zoneMenu,MF_STRING,bossCatalogue[i].command,bossCatalogue[i].label);}
     AppendMenuA(bosses,MF_SEPARATOR,0,NULL);
+    AppendMenuA(bosses,MF_STRING|(multipleBosses?MF_CHECKED:0),25210,"Multiple bosses (will break things)");
     AppendMenuA(bosses,MF_STRING|(bossRush==1?MF_CHECKED:0),94,"Boss rush (act order)");AppendMenuA(bosses,MF_STRING|(bossRush==2?MF_CHECKED:0),97,"Hard boss rush (one ring)");AppendMenuA(bosses,MF_STRING|(bossRush==3?MF_CHECKED:0),24004,"Random boss rush (5 bosses)");AppendMenuA(bosses,MF_STRING,91,"Remove bosses");AppendMenuA(m,MF_POPUP,(UINT_PTR)bosses,"Bosses");
     AppendMenuA(chars,MF_STRING,10,"Sonic");AppendMenuA(chars,MF_STRING,11,"Tails");AppendMenuA(chars,MF_STRING,12,"Knuckles");
     AppendMenuA(chars,MF_STRING,21,"Mighty");AppendMenuA(chars,MF_STRING,22,"Ray");
-    AppendMenuA(m,MF_POPUP,(UINT_PTR)chars,"Character");
+    HMENU characterMenu=CreatePopupMenu(),buddySettings=CreatePopupMenu();AppendMenuA(characterMenu,MF_POPUP,(UINT_PTR)chars,"Characters");AppendMenuA(characterMenu,MF_SEPARATOR,0,NULL);AppendMenuA(characterMenu,MF_POPUP,(UINT_PTR)buddies,"Buddy");AppendMenuA(characterMenu,MF_POPUP,(UINT_PTR)buddySettings,"Buddy settings");AppendMenuA(m,MF_POPUP,(UINT_PTR)characterMenu,"Character");
     const int buddyIDs[]={0,ID_TAILS,ID_KNUCKLES,ID_SONIC,ID_MIGHTY,ID_RAY};
     const char*buddyNames[]={"None","Tails","Knuckles","Sonic","Mighty","Ray"};
     for(int i=0;i<6;i++)AppendMenuA(buddies,MF_STRING|(buddyCharacter==buddyIDs[i]?MF_CHECKED:0),400+i,buddyNames[i]);
-    AppendMenuA(m,MF_POPUP,(UINT_PTR)buddies,"Buddy");
+
     HMENU opponentsMenu=CreatePopupMenu(),opponentSpawns=CreatePopupMenu(),opponentDeath=CreatePopupMenu();
     for(int n=0;n<6;n++)AppendMenuA(opponentSpawns,MF_STRING,23000+n,opponentNames[n]);
     AppendMenuA(opponentsMenu,MF_POPUP,(UINT_PTR)opponentSpawns,"Spawn opponent");
@@ -1032,8 +1092,9 @@ static HMENU buildSettingsMenu(void)
     for(int n=0;n<3;n++)AppendMenuA(opponentDeath,MF_STRING|(opponentDeathBehavior==n?MF_CHECKED:0),25120+n,deathLabels[n]);
     AppendMenuA(opponentsMenu,MF_POPUP,(UINT_PTR)opponentDeath,"When player dies");
     AppendMenuA(m,MF_POPUP,(UINT_PTR)opponentsMenu,"Opponents");
-    for(int i=0;i<DebugMode->itemCount;i++) {
-        int id=DebugMode->classIDs[i];if(id==Player->classID)continue;
+    for(int order=0;order<DebugMode->itemCount;order++) {
+        int i=debugMasterIndex(order);int id=DebugMode->classIDs[i];if(id==Player->classID)continue;
+        if(cpzPresetMenu(items,i))continue;
         if((SpeedBooster&&id==SpeedBooster->classID)||(HandLauncher&&id==HandLauncher->classID)||(WallBumper&&id==WallBumper->classID)){HMENU variants=CreatePopupMenu();for(int v=0;v<8;v++)AppendMenuA(variants,MF_STRING,21000+i*8+v,(WallBumper&&id==WallBumper->classID)?wallBumperDirections[v]:launcherDirections[v]);AppendMenuA(items,MF_POPUP,(UINT_PTR)variants,itemName(i));continue;}
         if(Platform && DebugMode->classIDs[i]==Platform->classID){
             HMENU platforms=CreatePopupMenu();
@@ -1050,12 +1111,15 @@ static HMENU buildSettingsMenu(void)
     }
     AppendMenuA(m,MF_POPUP,(UINT_PTR)items,"Spawn at mouse (Mania debug objects)");
     AppendMenuA(items,MF_STRING,203,"Super monitor (S)");
-    HMENU enemies=CreatePopupMenu();for(int n=0;n<6;n++)AppendMenuA(enemies,MF_STRING,23000+n,opponentNames[n]);AppendMenuA(enemies,MF_STRING,58,"Remove opponent");AppendMenuA(items,MF_POPUP,(UINT_PTR)enemies,"Opponent character");AppendMenuA(buddies,MF_SEPARATOR,0,NULL);AppendMenuA(buddies,MF_STRING|(buddyControllerEnabled?MF_CHECKED:0),36,"2 player (controller)");AppendMenuA(buddies,MF_STRING|(controlledOpponentCoop?MF_CHECKED:0),25030,"Controlled opponents cooperate");AppendMenuA(buddies,MF_STRING|(controlledOpponentMonitors?MF_CHECKED:0),25031,"S monitors for controlled opponents");AppendMenuA(buddies,MF_STRING|(controlledOpponentRespawn?MF_CHECKED:0),25032,"Respawn controlled opponents after encounters");AppendMenuA(m,MF_POPUP,(UINT_PTR)behavior,"Behavior settings");AppendMenuA(m,MF_POPUP,(UINT_PTR)building,"Level building");AppendMenuA(m,MF_POPUP,(UINT_PTR)musicSettings,"Sound settings");AppendMenuA(m,MF_POPUP,(UINT_PTR)visuals,"Visual settings");HMENU startup=CreatePopupMenu();const char*introNames[]={"Classic Mania Intro","Quick Intro","Off"};for(int n=0;n<3;n++)AppendMenuA(startup,MF_STRING|(startupAnimation==n?MF_CHECKED:0),25010+n,introNames[n]);AppendMenuA(visuals,MF_POPUP,(UINT_PTR)startup,"Startup Animation");sortSettingsMenu(visuals);AppendMenuA(m,MF_STRING,37,"Information");sortSettingsMenu(abilities);sortSettingsMenu(behavior);sortSettingsMenu(musicSettings);sortSettingsMenu(m);RemoveMenu(m,37,MF_BYCOMMAND);InsertMenuA(m,0,MF_BYPOSITION|MF_STRING,37,"Information");InsertMenuA(m,1,MF_BYPOSITION|MF_SEPARATOR,0,NULL);
+    HMENU enemies=CreatePopupMenu();for(int n=0;n<6;n++)AppendMenuA(enemies,MF_STRING,23000+n,opponentNames[n]);AppendMenuA(enemies,MF_STRING,58,"Remove opponent");AppendMenuA(items,MF_POPUP,(UINT_PTR)enemies,"Opponent character");AppendMenuA(buddySettings,MF_STRING|(exitWithBuddy?MF_CHECKED:0),25540,"Buddy exits with player");AppendMenuA(buddySettings,MF_SEPARATOR,0,NULL);AppendMenuA(buddySettings,MF_STRING|(buddyControllerEnabled?MF_CHECKED:0),36,"2 player (controller)");AppendMenuA(buddySettings,MF_STRING|(controlledOpponentCoop?MF_CHECKED:0),25030,"Controlled opponents cooperate");AppendMenuA(buddySettings,MF_STRING|(controlledOpponentMonitors?MF_CHECKED:0),25031,"S monitors for controlled opponents");AppendMenuA(buddySettings,MF_STRING|(controlledOpponentRespawn?MF_CHECKED:0),25032,"Respawn controlled opponents after encounters");AppendMenuA(m,MF_POPUP,(UINT_PTR)behavior,"Behavior settings");AppendMenuA(m,MF_POPUP,(UINT_PTR)building,"Level building");AppendMenuA(m,MF_POPUP,(UINT_PTR)musicSettings,"Sound settings");AppendMenuA(m,MF_POPUP,(UINT_PTR)visuals,"Visual settings");HMENU startup=CreatePopupMenu();const char*introNames[]={"Classic Mania Intro","Quick Intro","Off"};for(int n=0;n<3;n++)AppendMenuA(startup,MF_STRING|(startupAnimation==n?MF_CHECKED:0),25010+n,introNames[n]);AppendMenuA(visuals,MF_POPUP,(UINT_PTR)startup,"Startup Animation");sortSettingsMenu(visuals);AppendMenuA(m,MF_STRING,37,"Information");sortSettingsMenu(abilities);sortSettingsMenu(behavior);sortSettingsMenu(musicSettings);sortSettingsMenu(m);RemoveMenu(m,37,MF_BYCOMMAND);InsertMenuA(m,0,MF_BYPOSITION|MF_STRING,37,"Information");InsertMenuA(m,1,MF_BYPOSITION|MF_SEPARATOR,0,NULL);
     AppendMenuA(m,MF_SEPARATOR,0,NULL);
+    AppendMenuA(m,MF_STRING,25200,performanceReportActive?"Stop performance report":"Start performance report");
     AppendMenuA(m,MF_STRING|(gameplayPaused?MF_CHECKED:0),24002,"Pause");
     AppendMenuA(m,MF_STRING,24003,"Spawn dummy tab");
     AppendMenuA(m,MF_STRING,5,"Reset character\tR");
     AppendMenuA(m,MF_STRING,6,"Clear spawned objects");
+    AppendMenuA(building,MF_SEPARATOR,0,NULL);AppendMenuA(building,MF_STRING,25211,"Delete all tiles");
+    displayMenu(m);
     AppendMenuA(m,MF_STRING,7,"Controls: arrows, Space, X, Z, A, S");
     AppendMenuA(m,MF_STRING,8,"Exit\tCtrl+Alt+F12");
     return m;
@@ -1065,15 +1129,25 @@ static void settingsCommand(int cmd,POINT pt)
     const int buddyIDs[]={0,ID_TAILS,ID_KNUCKLES,ID_SONIC,ID_MIGHTY,ID_RAY};
     if(lifecycleMode&&cmd!=8&&cmd!=37&&!(cmd>=25010&&cmd<=25012))return;
     if(cmd>=25120&&cmd<=25122){opponentDeathBehavior=cmd-25120;saveInteger("OpponentDeathBehavior",opponentDeathBehavior);if(rivalWaiting&&opponentDeathBehavior!=1){if(opponentDeathBehavior==2)removeOpponent();rivalRespawnRequested=1;}return;}
+    if(cmd==25520||cmd==25521){if(!editorMode||!DebugMode->debugActive)editorToggle();editorCategory=8;editorVariant=cmd==25520?6:7;return;}
+    if(cmd>=25500&&cmd<=25504){editorFileSlot(0,cmd-25500);return;}
+    if(cmd>=25550&&cmd<=25554){editorClearSavedSlot(cmd-25550);return;}
+    if(cmd>=25510&&cmd<=25514){editorFileSlot(1,cmd-25510);return;}
     if(cmd==25103){stopRandomSpawns(-1);return;}
     if(cmd>=25100&&cmd<=25102){showSpawnDialog(cmd-25100);return;}
+    if(cmd==25540){exitWithBuddy=!exitWithBuddy;saveOption("ExitWithBuddy",exitWithBuddy);return;}
     if(cmd==25013){introAudioEnabled=!introAudioEnabled;saveOption("IntroAudio",introAudioEnabled);return;}
     if(cmd==25014){exitAudioEnabled=!exitAudioEnabled;saveOption("ExitAudio",exitAudioEnabled);return;}
+    if(displayCommand(cmd))return;
+    if(cmd==25490){showDesktopFloors();return;}
+    if(cmd==25212){showGameScale();return;}
+    if(cmd==25210){multipleBosses=!multipleBosses;if(!multipleBosses)removeBosses();saveOption("MultipleBosses",multipleBosses);return;}
     if(cmd==24003){spawnDummyTab(pt);return;}
     if(cmd==24002){setGameplayPaused(!gameplayPaused);return;}
     if(cmd==24004){setBossRush(bossRush==3?0:3);return;}
     if(cmd>=25010&&cmd<=25012){startupAnimation=cmd-25010;saveInteger("StartupAnimation",startupAnimation);return;}
     if(lifecycleMode&&cmd!=8&&cmd!=37)return;
+    if(cpzPresetCommand(cmd,wx(pt.x),wy(pt.y)))return;
     if(backgroundCommand(cmd))return;
     for(int n=0;n<BOSS_COUNT;n++)if(cmd==bossCatalogue[n].command){startBoss(bossCatalogue[n].kind,0);return;}
     switch(cmd) {
@@ -1081,16 +1155,24 @@ static void settingsCommand(int cmd,POINT pt)
         case 39:case 56:spawnOpponent(0,wx(pt.x),wy(pt.y));break;case 57:spawnOpponent(1,wx(pt.x),wy(pt.y));break;case 58:removeOpponent();break;
         case 80:case 81:case 82:case 83:{int times[]={0,15,30,60};setRandomGroundMode(1,times[cmd-80]);break;}case 84:case 85:case 86:case 87:{int times[]={0,10,25,60};setRandomGroundMode(0,times[cmd-84]);break;}
         case 70:case 71:case 72:case 73:case 74:{int n=cmd-70;setMusicRotation(n?1+(n>2):0,(n==2||n==4)?10:5);break;}
+        case 25136:if(!editorMode||!DebugMode->debugActive)editorToggle();editorCategory=8;editorVariant=2;break;
+        case 25135:if(!editorMode||!DebugMode->debugActive)editorToggle();editorCategory=8;editorVariant=1;break;
+        case 25137:if(!editorMode||!DebugMode->debugActive)editorToggle();editorCategory=8;editorVariant=3;break;
+        case 25139:if(!editorMode||!DebugMode->debugActive)editorToggle();editorCategory=8;editorVariant=5;break;
+        case 25138:if(!editorMode||!DebugMode->debugActive)editorToggle();editorCategory=8;editorVariant=4;break;
+        case 25133:if(!editorMode||!DebugMode->debugActive)editorToggle();editorCategory=8;editorVariant=0;break;
+        case 25134:editorWaterSnap=!editorWaterSnap;saveOption("SnapWaterRegions",editorWaterSnap);break;
         case 25132:behindFocusedWindow=!behindFocusedWindow;presentationOrderDirty=1;saveOption("BehindFocusedWindow",behindFocusedWindow);break;
         case 25130:itemsFollowTaskbar=!itemsFollowTaskbar;saveOption("ItemsFollowTaskbar",itemsFollowTaskbar);break;
         case 38:wrapObjects=!wrapObjects;saveOption("WrapObjects",wrapObjects);break;
         case 40:case 41:case 42:case 43:autoRunMode=cmd-40;if(!testMode){char value[16];snprintf(value,sizeof(value),"%d",autoRunMode);WritePrivateProfileStringA("Desktop","AutoRun",value,settingsFile);}break;
         case 50:case 51:case 52:case 53:case 54:{int times[]={0,5,10,30,60};randomSpawnSeconds=times[cmd-50];randomItemDeadline=0;saveSpawnSeconds(0,randomSpawnSeconds);break;}
+        case 25200:performanceReportToggle();break;
         case 37:showInformation();break;
         case 25030:controlledOpponentCoop=!controlledOpponentCoop;saveOption("ControlledOpponentCoop",controlledOpponentCoop);break;case 25031:controlledOpponentMonitors=!controlledOpponentMonitors;saveOption("ControlledOpponentMonitors",controlledOpponentMonitors);break;case 25032:controlledOpponentRespawn=!controlledOpponentRespawn;saveOption("ControlledOpponentRespawn",controlledOpponentRespawn);break;case 59:setOpponentController(!opponentControllerEnabled);break;case 36:buddyControllerEnabled=!buddyControllerEnabled;if(!hostileCPU)controllerManual=buddyManual=0;saveOption("BuddyController",buddyControllerEnabled);break;case 1:controls=!controls;saveOption("KeyboardControl",controls);break;
         case 23:setFocusMode(!focusOnClick);break;
         case 2:editorMode=0;toggleDebug();break;
-        case 24:editorToggle();break;case 33:editorChangeAct((editorAct+1)%editorActCount());break;case 34:editorChangeAct((editorAct+editorActCount()-1)%editorActCount());break;case 25131:editorWholeSection=!editorWholeSection;saveOption("EditorWholeSection",editorWholeSection);break;case 35:snapRamps=!snapRamps;saveOption("SnapRamps",snapRamps);break;case 25:editorFile(0);break;case 26:editorFile(1);break;case 27:editorClearAll();break;case 28:editorUndoLast();break;case 29:if(editorVariants())editorVariant=(editorVariant+editorVariants()-1)%editorVariants();break;case 30:if(editorVariants())editorVariant=(editorVariant+1)%editorVariants();break;
+        case 24:editorToggle();break;case 33:editorChangeAct((editorAct+1)%editorActCount());break;case 34:editorChangeAct((editorAct+editorActCount()-1)%editorActCount());break;case 25131:editorWholeSection=!editorWholeSection;saveOption("EditorWholeSection",editorWholeSection);break;case 35:snapRamps=!snapRamps;saveOption("SnapRamps",snapRamps);break;case 25:editorFile(0);break;case 26:editorFile(1);break;case 27:case 25211:editorClearAll();break;case 28:editorUndoLast();break;case 25530:editorRedoLast();break;case 29:if(editorVariants())editorVariant=(editorVariant+editorVariants()-1)%editorVariants();break;case 30:if(editorVariants())editorVariant=(editorVariant+1)%editorVariants();break;
         case 3:windowCollision=!windowCollision;standingWindow=NULL;saveOption("WindowsSolid",windowCollision);break;
         case 4:pushWindows=!pushWindows;saveOption("PushWindows",pushWindows);break;
         case 9:setMusic(!musicEnabled);break;case 55:setSound(!soundEnabled);break;case 99:setEffects(!effectsEnabled);break;
@@ -1107,13 +1189,13 @@ static void settingsCommand(int cmd,POINT pt)
         case 20:superForms=!superForms;if(!superForms && player()->superState==SUPERSTATE_SUPER)player()->superState=SUPERSTATE_FADEOUT;saveOption("SuperForms",superForms);break;
         case 5:resetPlayer();break;
         case 6:clearItems();break;
-        case 7:MessageBoxA(overlay,"Click a character or item to focus Sonic Windows Mania. Click another app to release keyboard control. Gameplay keeps running.\nArrows: move / look / crouch\nSpace: jump; hold Down and tap Space for spin dash\nV: super form when enabled and you have 50 rings\nE: enter / leave level builder\nBuilder: L/P act, A category, S/D piece, Space/Z place, U undo\nMiddle-click: delete object or terrain piece\nSuper Sonic flight: jump then jump again while super\nRight-click editor menu: save, load, clear\nX: enter / leave Mania debug mode\nDebug: A cycles objects, S cycles variants, Space or Z spawns\nMouse: drag characters or items; right-click for the menu\nF8: toggle keyboard control\nR: reset character\nCtrl+Alt+F12: exit", "Sonic Windows Mania controls", MB_OK|MB_ICONINFORMATION);break;
+        case 7:MessageBoxA(overlay,"Click a character or item to focus Sonic Windows Mania. Click another app to release keyboard control. Gameplay keeps running.\nArrows: move / look / crouch\nSpace: jump; hold Down and tap Space for spin dash\nV: super form when enabled and you have 50 rings\nE: enter / leave level builder\nBuilder: L/P act, A category, S/D piece, Space/Z place, U undo\nMiddle-click: delete object or terrain piece\nSuper Sonic flight: jump then jump again while super\nRight-click editor menu: save, load, clear\nX: enter / leave Mania debug mode\nDebug: Tab category, A/D item, S variant, Z/Space place\nMouse: drag characters or items; right-click for the menu\nF8: toggle keyboard control\nR: reset character\nCtrl+Alt+F12: exit", "Sonic Windows Mania controls", MB_OK|MB_ICONINFORMATION);break;
         case 8:quit();break;
         case 10:case 11:case 12:case 21:case 22:
             if(DebugMode->debugActive) toggleDebug();
             changeDesktopCharacter(cmd==10?ID_SONIC:cmd==11?ID_TAILS:cmd==12?ID_KNUCKLES:cmd==21?ID_MIGHTY:ID_RAY);break;
-        default:if(cmd>=20000&&cmd<20100){editorChangeAct(0);editorCategory=6;editorVariant=cmd-20000;if(!Desktop_EditorActive())editorToggle();}else if(cmd>=1400&&cmd<1400+editorActCount()*10){editorChangeAct((cmd-1400)/10);editorCategory=(cmd-1400)%10;editorVariant=0;if(!Desktop_EditorActive())editorToggle();}
-            else if(cmd>=400 && cmd<406)setBuddy(buddyIDs[cmd-400]);
+        default:if(cmd>=20000&&cmd<20100){editorChangeAct(0);editorCategory=6;editorVariant=cmd-20000;if(!Desktop_EditorActive())editorToggle();}else if(cmd>=1400&&cmd<1400+editorActCount()*10&&(cmd-1400)%10<9){editorChangeAct((cmd-1400)/10);editorCategory=(cmd-1400)%10;editorVariant=0;if(!Desktop_EditorActive())editorToggle();}
+            else if(cmd>=400 && cmd<406)changeDesktopBuddy(buddyIDs[cmd-400]);
             else if(cmd>=300 && cmd<300+TRACK_COUNT)selectTrack(cmd-300);
             else if(cmd>=600 && cmd<1176){int mode=(cmd-600)/192,style=(cmd-600)%192;
                 for(int i=0;i<DebugMode->itemCount;i++)if(DebugMode->classIDs[i]==Platform->classID && platformModeAt(i)==mode)spawnVariant(i,style,wx(pt.x),wy(pt.y));}
@@ -1169,7 +1251,7 @@ static LRESULT CALLBACK settingsFilter(int code,WPARAM w,LPARAM l){
         if(msg->message==WM_LBUTTONDOWN||msg->message==WM_RBUTTONDOWN||msg->message==WM_MBUTTONDOWN){int cmd;if(!settingsHit(msg->pt,&cmd)){settingsKeepFocus=1;EndMenu();return 1;}}
         if(msg->message==WM_LBUTTONUP||msg->message==WM_RBUTTONUP){
             int cmd;if(settingsHit(msg->pt,&cmd)&&cmd){
-                if(cmd==8||(cmd>=25100&&cmd<=25103)){settingsDeferredCommand=cmd;EndMenu();return 1;}
+                if(cmd==8||cmd==25212||cmd==25490||(cmd>=25300&&cmd<25342)||(cmd>=25100&&cmd<=25103)){settingsDeferredCommand=cmd;EndMenu();return 1;}
                 settingsCommand(cmd,settingsOrigin);
                 HMENU fresh=buildSettingsMenu();settingsRefresh(settingsRoot,fresh);DestroyMenu(fresh);
                 return 1;
@@ -1185,9 +1267,12 @@ static void settingsPopupOpened(HMENU m){
 static void settingsPopupClosed(HMENU m){
     for(int n=0;n<settingsVisibleCount;n++)if(settingsVisible[n]==m){memmove(&settingsVisible[n],&settingsVisible[n+1],(--settingsVisibleCount-n)*sizeof(HMENU));break;}
 }
+#include "DesktopMenuTiming.inc"
 static void settingsTestTimer(void){
     if(!testPersistentMenu)return;
     if(!settingsRoot){KillTimer(overlay,25001);return;}
+    if(testMenuExit==3&&testMenuStep++<15)return;
+    if(testMenuExit==5&&testMenuStep==0){HWND capture=GetCapture();beginDeath();int death=GetCapture()==capture;clearItems();char line[140];snprintf(line,sizeof(line),"MENU CAPTURE CHECK passed=%d captured=%d death=%d clear=%d",capture!=NULL&&death&&GetCapture()==capture,capture!=NULL,death,GetCapture()==capture);logLine(line);}
     updatePresentationOrder();HWND popup=presentationMenuAnchor();char layering[100];snprintf(layering,sizeof(layering),"MENU NATIVE LAYERING popup=%d passed=%d",popup!=NULL,popup&&presentationBelow(popup));logLine(layering);
     if(testMenuStep<(testMenuExit==2?1:2)){
         RECT r;int index=-1;for(int n=0;n<GetMenuItemCount(settingsRoot);n++)if(GetMenuItemID(settingsRoot,n)==(testMenuExit==2?8:13)){index=n;break;}
@@ -1203,21 +1288,29 @@ static void settingsTestTimer(void){
 static void menu(void){
     if(lifecycleMode)return;
     if(menuOpen)return;
+    releaseGameCapture();
     HMENU m=buildSettingsMenu();
     if(testMode&&!testPersistentMenu){int root=0,plain=0;for(int n=0;n<GetMenuItemCount(m);n++){char label[80];GetMenuStringA(m,n,label,sizeof(label),MF_BYPOSITION);if(!strcmp(label,"Random spawns")){root=1;HMENU sub=GetSubMenu(m,n);plain=1;for(int id=25100;id<=25102;id++)plain&=(GetMenuState(sub,id,MF_BYCOMMAND)&MF_CHECKED)==0;}}char check[100];snprintf(check,sizeof(check),"MENU RANDOM root=%d plainEntries=%d",root,plain);logLine(check);for(int n=0;n<GetMenuItemCount(m);n++){char label[180],line[220];GetMenuStringA(m,n,label,sizeof(label),MF_BYPOSITION);snprintf(line,sizeof(line),"MENU %s",label);logLine(line);HMENU sub=GetSubMenu(m,n);if(sub&&(!strcmp(label,"Abilities")||!strcmp(label,"Behavior settings")||!strcmp(label,"Sound settings")||!strcmp(label,"Level building")||!strcmp(label,"Opponents")||!strcmp(label,"Buddy")||!strcmp(label,"Bosses")||!strcmp(label,"Visual settings")))for(int i=0;i<GetMenuItemCount(sub);i++){char child[160];GetMenuStringA(sub,i,child,sizeof(child),MF_BYPOSITION);snprintf(line,sizeof(line),"MENU %s > %s",label,child);logLine(line);}}DestroyMenu(m);return;}
     GetCursorPos(&settingsOrigin);testMenuFrameStart=frames;menuOpen=1;settingsRoot=m;settingsVisibleCount=0;
     settingsKeepFocus=settingsDeferredCommand=0;HWND previousForeground=GetForegroundWindow();SetForegroundWindow(overlay);
     settingsHook=SetWindowsHookExA(WH_MSGFILTER,settingsFilter,NULL,GetCurrentThreadId());
-    SetTimer(overlay,25004,16,NULL);stabilityCheck("menu open");
+    if(!menuClockStart())SetTimer(overlay,25004,16,NULL);stabilityCheck("menu open");
     SetLastError(0);int cmd=TrackPopupMenu(m,TPM_RETURNCMD|TPM_RIGHTBUTTON,settingsOrigin.x,settingsOrigin.y,0,overlay,NULL);
     if(testPersistentMenu){char line[150];snprintf(line,sizeof(line),"PERSISTENT MENU nativeReturn=%d error=%lu steps=%d hook=%d owner=%d",cmd,GetLastError(),testMenuStep,settingsHook!=NULL,IsWindow(overlay));logLine(line);}
-    KillTimer(overlay,25004);stabilityCheck("menu closed");if(settingsHook)UnhookWindowsHookEx(settingsHook);settingsHook=NULL;settingsRoot=NULL;settingsVisibleCount=0;menuOpen=0;
+    menuClockStop();KillTimer(overlay,25004);stabilityCheck("menu closed");if(settingsHook)UnhookWindowsHookEx(settingsHook);settingsHook=NULL;settingsRoot=NULL;settingsVisibleCount=0;menuOpen=0;
     PostMessage(overlay,WM_NULL,0,0);DestroyMenu(m);
     if(testPersistentMenu){char line[100];snprintf(line,sizeof(line),"PERSISTENT MENU dismissed=%s open=%d",testMenuExit==2?"exit":testMenuExit?"outside":"keyboard",menuOpen);logLine(line);snprintf(line,sizeof(line),"MENU79 simulationAdvanced=%d frames=%d",frames>testMenuFrameStart,frames-testMenuFrameStart);logLine(line);testPersistentMenu=0;KillTimer(overlay,25001);}
     if(settingsDeferredCommand){cmd=settingsDeferredCommand;settingsDeferredCommand=0;}
     if(cmd)settingsCommand(cmd,settingsOrigin);
     if(settingsKeepFocus){restoreGameFocus();if(testMode){char line[120];snprintf(line,sizeof(line),"MENU FOCUS requested=1 foreground=%d threadFocus=%d",GetForegroundWindow()==focusWindow,GetFocus()==focusWindow);logLine(line);}}
     else if(!focusOnClick&&previousForeground&&previousForeground!=overlay&&GetForegroundWindow()==overlay)SetForegroundWindow(previousForeground);
+    if(testMode&&menuTestDelay){char line[160];snprintf(line,sizeof(line),"MENU BUSY CHECK passed=%d delayMs=%d busyFrames=%d clicks=%d",menuTestPendingOK&&menuTestFrames>0&&testMenuStep==2,menuTestDelay,menuTestFrames,testMenuStep);logLine(line);}
+}
+static void menuTileClearChecks(void){
+ editorClearAll();editorChangeAct(0);editorPlace(6,0,300,300);int count=editorCount(0),bytes=editorBytes;uint8*placed=malloc(bytes),*empty=malloc(bytes);if(!placed||!empty){free(placed);free(empty);logLine("MENU TILE CLEAR passed=0 allocation=0");return;}
+ memcpy(placed,editorData(),bytes);editorFile(0);int slot=-1;for(int n=0;n<DebugMode->itemCount;n++)if(DebugMode->classIDs[n]==Ring->classID){spawnVariant(n,0,40,40);for(int i=RESERVE_ENTITY_COUNT;i<ENTITY_COUNT;i++)if(RSDK_GET_ENTITY_GEN(i)->classID==Ring->classID){slot=i;break;}break;}
+ HMENU m=buildSettingsMenu();int entry=GetMenuState(m,25211,MF_BYCOMMAND)!=0xFFFFFFFF;DestroyMenu(m);POINT pt={0};settingsCommand(25211,pt);memcpy(empty,editorData(),bytes);int cleared=memcmp(placed,empty,bytes)!=0,catalogue=editorCount(0)==count,items=slot>=0&&RSDK_GET_ENTITY_GEN(slot)->classID==Ring->classID;
+ editorFile(1);int loaded=!memcmp(placed,editorData(),bytes);editorClearAll();int sameClear=!memcmp(empty,editorData(),bytes);editorPlace(6,0,300,300);int canPlace=!memcmp(placed,editorData(),bytes);free(placed);free(empty);char line[220];snprintf(line,sizeof(line),"MENU TILE CLEAR passed=%d rootEntry=%d cleared=%d catalogue=%d debugItems=%d savedReload=%d sameAsClearLayout=%d placeAgain=%d",entry&&cleared&&catalogue&&items&&loaded&&sameClear&&canPlace,entry,cleared,catalogue,items,loaded,sameClear,canPlace);logLine(line);editorClearAll();clearItems();
 }
 static int pauseTestNativeAge;static int pauseTestStep,pauseTestFrames,pauseTestAnimation;static unsigned long long pauseTestTicks;static Vector2 pauseTestPosition;
 static void pauseTestTimer(void){
@@ -1248,6 +1341,8 @@ static LRESULT CALLBACK wndproc(HWND h,UINT msg,WPARAM w,LPARAM l)
         case WM_INITMENUPOPUP:if(settingsRoot)settingsPopupOpened((HMENU)w);break;
         case WM_UNINITMENUPOPUP:if(settingsRoot)settingsPopupClosed((HMENU)w);break;
         case WM_APP+79:menu();return 0;
+        case WM_APP+124:displayApplyFloorRequests();return 0;
+        case WM_APP+84:menuClockFrame();return 0;
         case WM_TIMER:if(w==25004){static int(*advance)(void);if(!advance)advance=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_EngineModalFrame");if(menuOpen&&advance)advance();return 0;}if(w==24042){backgroundSurfaceMaintenance();return 0;}if(w==25003){if((lifecycleMode==2||lifecycleMode==3)&&GetTickCount64()>lifeExitDeadline)quitNow();return 0;}if(w==25002){pauseTestTimer();return 0;}if(w==25001){settingsTestTimer();return 0;}break;
         case WM_INPUT:break;
 
@@ -1257,20 +1352,21 @@ static LRESULT CALLBACK wndproc(HWND h,UINT msg,WPARAM w,LPARAM l)
             if(focusOnClick){SetForegroundWindow(overlay);SetFocus(overlay);}
             POINT pt;GetCursorPos(&pt);EntityPlayer *p=player();dragPlayerSlot=0;
             int target=characterGrabTarget(wx(pt.x),wy(pt.y));
-            if(target<0){if(grabItemAt(wx(pt.x),wy(pt.y))){dragging=0;SetCapture(overlay);return 0;}if(editorGrabTerrain(wx(pt.x),wy(pt.y))){dragging=0;SetCapture(overlay);return 0;}break;}
+            if(target<0){if(grabItemAt(wx(pt.x),wy(pt.y))){dragging=0;SetCapture(overlay);return 0;}if(!boss.kind&&editorGrabWater(wx(pt.x),wy(pt.y),0)){dragging=0;SetCapture(overlay);return 0;}if(editorGrabTerrain(wx(pt.x),wy(pt.y))){dragging=0;SetCapture(overlay);return 0;}break;}
             dragPlayerSlot=target;p=RSDK_GET_ENTITY(target,Player);
             dragging=1;climbing=0;controls=1;SetCapture(overlay);lastMouse=pt;
             dragDX=(p->position.x>>16)-wx(pt.x);dragDY=(p->position.y>>16)-wy(pt.y);
             tossX=tossY=0;tossSampleAt=GetTickCount64();tossHistoryCount=1;tossHistory[0].point=pt;tossHistory[0].time=tossSampleAt;standingWindow=NULL;p->nextAirState=p->nextGroundState=StateMachine_None;p->controlLock=0;p->isTransforming=false;return 0;
         }
-        case WM_MOUSEMOVE:if(dragging){POINT pt;GetCursorPos(&pt);sampleToss(pt);}return 0;
+        case WM_MOUSEMOVE:if(editorWaterDragging){POINT pt;GetCursorPos(&pt);editorMoveWater(wx(pt.x),wy(pt.y),(GetAsyncKeyState(VK_MENU)&0x8000)!=0);}if(dragging){POINT pt;GetCursorPos(&pt);sampleToss(pt);}return 0;
         case WM_LBUTTONUP:
-            if(terrainDragging){editorDropTerrain();ReleaseCapture();return 0;}
-            if(dragItemSlot>=0){dragItemSlot=-1;ReleaseCapture();return 0;}
-            if(dragging){POINT pt;GetCursorPos(&pt);sampleToss(pt);int recent=GetTickCount64()-tossSampleAt<100,vx=recent?tossX:0,vy=recent?tossY:0;EntityPlayer*p=grabbedPlayer();dragging=0;ReleaseCapture();if(p->classID==Player->classID)throwCharacter(p,vx,vy);}
+            if(editorWaterDragging){editorWaterDragging=0;releaseGameCapture();return 0;}
+            if(terrainDragging){editorDropTerrain();releaseGameCapture();return 0;}
+            if(dragItemSlot>=0){dragItemSlot=-1;releaseGameCapture();return 0;}
+            if(dragging){POINT pt;GetCursorPos(&pt);sampleToss(pt);int recent=GetTickCount64()-tossSampleAt<100,vx=recent?tossX:0,vy=recent?tossY:0;EntityPlayer*p=grabbedPlayer();dragging=0;releaseGameCapture();if(p->classID==Player->classID)throwCharacter(p,vx,vy);}
 
             return 0;
-        case WM_CAPTURECHANGED:dragging=0;dragItemSlot=-1;if(terrainDragging){editorDropTerrain();}return 0;
+        case WM_CAPTURECHANGED:editorWaterDragging=0;dragging=0;dragItemSlot=-1;if(terrainDragging){editorDropTerrain();}return 0;
         case WM_MBUTTONDOWN:{POINT pt;GetCursorPos(&pt);editorDeleteAt(wx(pt.x),wy(pt.y));return 0;}
         case WM_MBUTTONUP:return 0;
         case WM_RBUTTONUP:menu();return 0;
@@ -1298,9 +1394,9 @@ static bool32 (*originalTileGrip)(void*,uint16,uint8,uint8,int32,int32,int32);
 static int groundAt(int x,int y,int tolerance,int grip)
 {
     int best=-1;
-    if((grip && abs(y-fixed(worldH))<=fixed(tolerance)) || (!grip && y>=fixed(worldH)))best=fixed(worldH);
+    int floor=displayDesktopFloorAt(x>>16,(y>>16)-tolerance,(y>>16)+(grip?tolerance:0),NULL,NULL);if(boss.kind){if((grip&&abs(y-fixed(worldH))<=fixed(tolerance))||(!grip&&y>=fixed(worldH)))best=fixed(worldH);}else if(floor>=0)best=fixed(floor);
     for(int i=0;i<surfaceCount;i++){
-        Surface*s=&surfaces[i];int t=fixed(s->t);
+        Surface*s=&surfaces[i];if(s->taskbar&&!displayTaskbarSolid(&s->r))continue;int t=fixed(s->t);
         if(x>=fixed(s->l) && x<=fixed(s->rgt) &&
            ((grip && abs(y-t)<=fixed(tolerance)) || (!grip && y>=t && y<=t+fixed(tolerance))))
             if(best<0 || t<best)best=t;
@@ -1380,7 +1476,7 @@ static int solidWindow(HWND h,RECT *r,int *taskbar)
     LONG_PTR style=GetWindowLongPtr(h,GWL_STYLE),ex=GetWindowLongPtr(h,GWL_EXSTYLE);
     if(!*taskbar && ((ex&WS_EX_TOOLWINDOW) || IsZoomed(h) || !strcmp(name,"Progman") || !strcmp(name,"WorkerW") || !strcmp(name,"Shell_TrayWnd")))return 0;
     if(!*taskbar){if(ex&WS_EX_TRANSPARENT)return 0;if(ex&WS_EX_LAYERED){BYTE alpha=255;DWORD flags=0;COLORREF keyColor;if(GetLayeredWindowAttributes(h,&keyColor,&alpha,&flags)&&(flags&LWA_ALPHA)&&alpha<16)return 0;}}
-    if(!GetWindowRect(h,r))return 0;
+    if(!GetWindowRect(h,r))return 0;if(*taskbar&&!displayTaskbarSolid(r))return 0;
     if(!*taskbar){
         if(!(style&WS_CAPTION)&&!(style&WS_THICKFRAME))return 0;
         RECT frame;if(!dummy&&SUCCEEDED(DwmGetWindowAttribute(h,DWMWA_EXTENDED_FRAME_BOUNDS,&frame,sizeof(frame))))*r=frame;
@@ -1439,8 +1535,8 @@ static void window52Fixture(void){
 typedef struct{HWND window;int bottom,floor,l,r;}DesktopBar;
 static DesktopBar desktopBars[8];static int desktopBarCount;
 static struct{uint16 classID;HWND bar;int baseY,lastShift;}barMounts[ENTITY_COUNT];
-static int mountedAnchor(Entity*e){return HandLauncher&&e->classID==HandLauncher->classID?((EntityHandLauncher*)e)->startPos.y:e->position.y;}
-static int floorItem(Entity*e){return (Spring&&e->classID==Spring->classID)||(ItemBox&&e->classID==ItemBox->classID)||(Spikes&&e->classID==Spikes->classID)||(SpeedBooster&&e->classID==SpeedBooster->classID&&!e->rotation)||(HandLauncher&&e->classID==HandLauncher->classID&&!e->rotation)||(StarPost&&e->classID==StarPost->classID)||(Bridge&&e->classID==Bridge->classID);}
+static int mountedAnchor(Entity*e){return Springboard&&e->classID==Springboard->classID?e->position.y+fixed(springboardBaseOffset()):HandLauncher&&e->classID==HandLauncher->classID?((EntityHandLauncher*)e)->startPos.y:e->position.y;}
+static int floorItem(Entity*e){return (Springboard&&e->classID==Springboard->classID)||(Spring&&e->classID==Spring->classID)||(ItemBox&&e->classID==ItemBox->classID)||(Spikes&&e->classID==Spikes->classID)||(SpeedBooster&&e->classID==SpeedBooster->classID&&!e->rotation)||(HandLauncher&&e->classID==HandLauncher->classID&&!e->rotation)||(StarPost&&e->classID==StarPost->classID)||(Bridge&&e->classID==Bridge->classID);}
 static void desktopObjectFeatures(void){
  for(int n=0;n<desktopBarCount;n++){DesktopBar*b=&desktopBars[n];b->floor=b->bottom;}
  for(int n=0;n<surfaceCount;n++){Surface*s=&surfaces[n];if(!s->taskbar||s->rgt-s->l<64)continue;int index=-1;for(int j=0;j<desktopBarCount;j++)if(desktopBars[j].window==s->h){index=j;break;}if(index<0&&desktopBarCount<8){index=desktopBarCount++;DesktopBar*b=&desktopBars[index];b->window=s->h;MONITORINFO mi={sizeof(mi)};if(s->h&&GetMonitorInfo(MonitorFromWindow(s->h,MONITOR_DEFAULTTONEAREST),&mi))b->bottom=wy(mi.rcMonitor.bottom);else b->bottom=worldH;}if(index>=0){DesktopBar*b=&desktopBars[index];b->floor=s->t;b->l=s->l;b->r=s->rgt;}}
@@ -1460,26 +1556,40 @@ static void desktopObjectFeatures(void){
  applySpawnRequests();randomItemSpawnsTick(liveObjects);
 }
 
+#include "DesktopBuilderWater.inc"
+#include "DesktopLevelObjects.inc"
+#include "DesktopCPZPresets.inc"
+#include "DesktopTerrainNative.inc"
+#include "DesktopCPZAdvanced.inc"
 #include "DesktopLayering.inc"
 
 // Terrain has its own stable desktop surface. Moving sprite crop bounds cannot move it.
-static void presentTerrain(const RECT *bounds){
- int count=ScreenInfo->pitch*ScreenInfo->size.y;
+static void presentTerrain(const RECT *bounds,const uint16*source,int sourcePitch){
  int active=bounds->right>bounds->left&&bounds->bottom>bounds->top;
- static int lastOpacity=-1;static uint32 lastRevision;uint32 revision=editorRevision?editorRevision():0;
- int changed=lastOpacity!=sceneOpacity||memcmp(&terrainBounds,bounds,sizeof(RECT))||(editorRevision?revision!=lastRevision:memcmp(terrainFrame,ScreenInfo->frameBuffer,count*2));
- lastRevision=revision;lastOpacity=sceneOpacity;
- if(!changed)return;terrainBounds=*bounds;memcpy(terrainFrame,ScreenInfo->frameBuffer,count*2);
+ static int lastOpacity=-1;static uint32 lastRevision;static uint32(*serial)(void);static int(*changes)(int*,int);static int bound;
+ if(!bound){bound=1;HMODULE m=GetModuleHandle(NULL);serial=(void*)GetProcAddress(m,"Desktop_EditorRenderSerial");changes=(void*)GetProcAddress(m,"Desktop_EditorRenderChanges");}
+ uint32 revision=serial?serial():editorRevision?editorRevision():0;int shapeChanged=memcmp(&terrainBounds,bounds,sizeof(RECT))!=0,opacityChanged=lastOpacity!=sceneOpacity;
+ if(!shapeChanged&&!opacityChanged&&lastRevision==revision&&editorRevision)return;
+ int dirty[256*4],dirtyCount=!shapeChanged&&!opacityChanged&&changes?changes(dirty,256):-1;
+ lastRevision=revision;lastOpacity=sceneOpacity;terrainBounds=*bounds;
+ if(dirtyCount>=0){for(int n=0;n<dirtyCount;n++){int*r=dirty+n*4;for(int y=MAX(0,r[1]);y<MIN(ScreenInfo->size.y,r[3]);y++)memcpy(terrainFrame+y*ScreenInfo->pitch+MAX(0,r[0]),source+y*sourcePitch+MAX(0,r[0]),MAX(0,MIN(ScreenInfo->size.x,r[2])-MAX(0,r[0]))*2);}}
+ else for(int y=0;y<ScreenInfo->size.y;y++)memcpy(terrainFrame+y*ScreenInfo->pitch,source+y*sourcePitch,ScreenInfo->size.x*2);
  if(!active){if(terrainWindow)ShowWindow(terrainWindow,SW_HIDE);terrainVisible=0;return;}
  terrainVisible=1;terrainUpdates++;
  int left=CLAMP((int)floor(bounds->left*scaleX),0,physicalW-1),top=CLAMP((int)floor(bounds->top*scaleY),0,physicalH-1);
  int w=MAX(1,CLAMP((int)ceil(bounds->right*scaleX),left+1,physicalW)-left),h=MAX(1,CLAMP((int)ceil(bounds->bottom*scaleY),top+1,physicalH)-top);
- if(testMode){char line[180];snprintf(line,sizeof(line),"TERRAIN surface update=%d origin=%d,%d size=%d,%d",terrainUpdates,left,top,w,h);logLine(line);if(!testNativePresentation)return;}
+ if(testMode){char line[180];snprintf(line,sizeof(line),"TERRAIN surface update=%d origin=%d,%d size=%d,%d dirty=%d",terrainUpdates,left,top,w,h,dirtyCount);logLine(line);if(!testNativePresentation)return;}
  if(!terrainWindow||!terrainPixels){terrainVisible=0;return;}
- for(int y=0;y<h;y++){int sy=CLAMP((int)((top+y)/scaleY),0,ScreenInfo->size.y-1);for(int x=0;x<w;x++)terrainPixels[y*physicalW+x]=colors565[terrainFrame[sy*ScreenInfo->pitch+xSamples[left+x]]];}
+ RECT upload={w,h,0,0};int regions=dirtyCount>=0?dirtyCount:1;
+ for(int n=0;n<regions;n++){int l=left,t=top,r=left+w,b=top+h;if(dirtyCount>=0){int*d=dirty+n*4;l=MAX(l,(int)floor(d[0]*scaleX));t=MAX(t,(int)floor(d[1]*scaleY));r=MIN(r,(int)ceil(d[2]*scaleX));b=MIN(b,(int)ceil(d[3]*scaleY));}if(l>=r||t>=b)continue;
+  upload.left=MIN(upload.left,l-left);upload.top=MIN(upload.top,t-top);upload.right=MAX(upload.right,r-left);upload.bottom=MAX(upload.bottom,b-top);int lastY=-1;
+  for(int y=t;y<b;y++){int sy=CLAMP((int)(y/scaleY),0,ScreenInfo->size.y-1);uint32*dst=terrainPixels+(y-top)*physicalW+l-left;if(sy==lastY){memcpy(dst,dst-physicalW,(r-l)*4);continue;}lastY=sy;for(int x=l;x<r;){int end=MIN(r,xSampleEnds[x]),index=sy*ScreenInfo->pitch+xSamples[x];uint32 c=colors565[terrainFrame[index]];do{*dst++=c;x++;}while(x<end);}}
+ }
+ if(upload.right<=upload.left||upload.bottom<=upload.top)return;
  POINT dst={originX+testDisplayOffsetX+left,originY+top},src={0,0};SIZE size={w,h};BLENDFUNCTION blend={AC_SRC_OVER,0,(BYTE)sceneOpacity,AC_SRC_ALPHA};
- UpdateLayeredWindow(terrainWindow,NULL,&dst,&size,terrainDC,&src,0,&blend,ULW_ALPHA);ShowWindow(terrainWindow,SW_SHOWNOACTIVATE);
- presentationOrderDirty=1;
+ UPDATELAYEREDWINDOWINFO update={sizeof(update)};update.pptDst=&dst;update.psize=&size;update.hdcSrc=terrainDC;update.pptSrc=&src;update.pblend=&blend;update.dwFlags=ULW_ALPHA;update.prcDirty=dirtyCount>=0?&upload:NULL;
+ if(!UpdateLayeredWindowIndirect(terrainWindow,&update))UpdateLayeredWindow(terrainWindow,NULL,&dst,&size,terrainDC,&src,0,&blend,ULW_ALPHA);
+ ShowWindow(terrainWindow,SW_SHOWNOACTIVATE);presentationOrderDirty=1;
 }
 static void markSpriteTiles(int l,int t,int r,int b){
  int cols=(physicalW+511)/512,rows=(physicalH+511)/512;if(cols*rows>128)return;
@@ -1496,8 +1606,12 @@ static void drawWoodrowTrees(void){
  static int(*render)(int,int,int,int,int*,uint32*,uint16*,int);if(!render)render=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_WoodrowTreeComposite");if(!render||!Woodrow)return;
  for(int slot=RESERVE_ENTITY_COUNT;slot<ENTITY_COUNT;slot++){EntityWoodrow*w=RSDK_GET_ENTITY(slot,Woodrow);if(w->classID!=Woodrow->classID||!w->desktopTree||(w->state==Woodrow_State_Bomb||w->state==Woodrow_State_DesktopBombFade)||!w->visible)continue;int r[4],alpha=w->state==Woodrow_State_DesktopFade?w->alpha:255;if(!render(w->startPos.x>>16,w->startPos.y>>16,(w->direction&FLIP_X)!=0,worldH,r,compositePixels,composite565,alpha))continue;if(alpha<255)hasCompositePixels=1;markSpriteTiles(r[0],r[1],r[2],r[3]);spriteBounds.left=MIN(spriteBounds.left,r[0]);spriteBounds.top=MIN(spriteBounds.top,r[1]);spriteBounds.right=MAX(spriteBounds.right,r[2]);spriteBounds.bottom=MAX(spriteBounds.bottom,r[3]);if(w->state!=Woodrow_State_DesktopFade)recordItemBounds((Entity*)w,r[0],r[1],r[2],r[3]);}
 }
+static int spriteProfileEnabled;static double spriteProfileMs[4],spriteProfileNativeMs,spriteProfileClassMs[256];static int spriteProfileNativeCalls;static int spriteProfileCalls;
+static double profileBossDrawMs;static double profileTerrainMs,profileTerrainMax;static int profileTerrainCalls;
+static void profiledOriginalDrawSprite(Animator*a,Vector2*p,bool32 relative){if(!spriteProfileEnabled){originalDrawSprite(a,p,relative);return;}LARGE_INTEGER b,e;QueryPerformanceCounter(&b);originalDrawSprite(a,p,relative);QueryPerformanceCounter(&e);spriteProfileNativeMs+=(e.QuadPart-b.QuadPart)*1000.0/perfFrequency.QuadPart;spriteProfileNativeCalls++;}
 static void clearFrame(void)
 {
+    performanceReportDrawBegin();
     
     // Only translucent sprite bounds can contain nonzero composite pixels.
     if(compositePixels&&hasCompositePixels){int l=CLAMP(spriteBounds.left,0,worldW),r=CLAMP(spriteBounds.right,0,worldW),t=CLAMP(spriteBounds.top,0,worldH),b=CLAMP(spriteBounds.bottom,0,worldH);for(int y=t;y<b;y++)memset(compositePixels+y*ScreenInfo->pitch+l,0,MAX(0,r-l)*4);}
@@ -1517,20 +1631,26 @@ static void clearFrame(void)
         int dedicated=terrainWindow&&terrainPixels&&terrainFrame&&(!testMode||testNativePresentation);
         uint32 revision=editorRevision?editorRevision():0;
         if(!dedicated||!editorRevision||!cached||cachedRevision!=revision||sceneOpacity<255){
-            int r[4];editorRender(r);RECT bounds={r[0],r[1],r[2],r[3]};if(terrainFrame)presentTerrain(&bounds);
+            LARGE_INTEGER timingBegin,timingEnd;if(testMode||performanceReportActive)QueryPerformanceCounter(&timingBegin);int r[4],sourcePitch=ScreenInfo->pitch;const uint16*source=ScreenInfo->frameBuffer;static const uint16*(*detached)(int*,int*);if(!detached)detached=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_EditorRenderDetached");int detachedFrame=dedicated&&detached;if(detachedFrame)source=detached(r,&sourcePitch);else editorRender(r);RECT bounds={r[0],r[1],r[2],r[3]};if(terrainFrame)presentTerrain(&bounds,source,sourcePitch);if(testMode||performanceReportActive){QueryPerformanceCounter(&timingEnd);double ms=(timingEnd.QuadPart-timingBegin.QuadPart)*1000.0/perfFrequency.QuadPart;profileTerrainMs+=ms;profileTerrainMax=MAX(profileTerrainMax,ms);profileTerrainCalls++;}
             cachedRevision=revision;cached=1;
-            if(dedicated&&terrainVisible){for(int y=MAX(0,r[1]);y<MIN(worldH,r[3]);y++)for(int x=MAX(0,r[0]);x<MIN(worldW,r[2]);x++)ScreenInfo->frameBuffer[y*ScreenInfo->pitch+x]=0xF81F;}
+            if(dedicated&&terrainVisible){if(!detachedFrame)for(int y=MAX(0,r[1]);y<MIN(worldH,r[3]);y++)for(int x=MAX(0,r[0]);x<MIN(worldW,r[2]);x++)ScreenInfo->frameBuffer[y*ScreenInfo->pitch+x]=0xF81F;}
             else if(r[2]>r[0])spriteBounds=bounds;
         }
     }
     if(!nativeBossParentActive()&&bossArenaRender&&(boss.kind==15||((boss.kind==16||boss.kind==18||boss.kind==19||boss.kind==20||boss.kind==21||boss.kind==22||boss.kind>=25)&&boss.phase))){int r[4];int alpha=(boss.kind==16||boss.kind==18||boss.kind==19||boss.kind==20||boss.kind==21||boss.kind==22||boss.kind>=25)?(boss.finish?MIN(255,boss.finish*255/24):MIN(255,boss.entryTicks*255/24)):255;if(bossArenaComposite&&alpha<255){bossArenaComposite(r,compositePixels,composite565,alpha);hasCompositePixels=1;}else bossArenaRender(r);if(r[2]>r[0]){spriteBounds.left=MIN(spriteBounds.left,r[0]);spriteBounds.top=MIN(spriteBounds.top,r[1]);spriteBounds.right=MAX(spriteBounds.right,r[2]);spriteBounds.bottom=MAX(spriteBounds.bottom,r[3]);markSpriteTiles(r[0],r[1],r[2],r[3]);}}
     if(boss.kind==25&&boss.phase){void(*floorRender)(int,int,int*,uint32*,uint16*,int)=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_KingFloor");if(floorRender){int r[4],alpha=boss.finish?MIN(255,boss.finish*255/24):MIN(255,boss.entryTicks*255/24);floorRender(worldW,kingFloor,r,compositePixels,composite565,alpha);if(alpha<255)hasCompositePixels=1;if(r[2]>r[0]){markSpriteTiles(r[0],r[1],r[2],r[3]);spriteBounds.left=MIN(spriteBounds.left,r[0]);spriteBounds.right=MAX(spriteBounds.right,r[2]);spriteBounds.bottom=MAX(spriteBounds.bottom,r[3]);}}}
-    if(gunnerRender&&boss.kind==12){int r[4];gunnerRender(r,compositePixels);if(r[2]>r[0]){spriteBounds.left=MIN(spriteBounds.left,r[0]);spriteBounds.top=MIN(spriteBounds.top,r[1]);spriteBounds.right=MAX(spriteBounds.right,r[2]);spriteBounds.bottom=MAX(spriteBounds.bottom,r[3]);markSpriteTiles(r[0],r[1],r[2],r[3]);if(gunnerIntroTicks<45&&boss.phase==1&&compositePixels){for(int y=MAX(0,r[1]);y<MIN(worldH,r[3]);y++)for(int x=MAX(0,r[0]);x<MIN(worldW,r[2]);x++){int n=y*ScreenInfo->pitch+x;if(compositePixels[n])composite565[n]=ScreenInfo->frameBuffer[n];}hasCompositePixels=1;}}}
-    drawWoodrowTrees();
+    if(gunnerRender&&gunnerSceneUsers){int r[4];gunnerRender(r,compositePixels);if(r[2]>r[0]){spriteBounds.left=MIN(spriteBounds.left,r[0]);spriteBounds.top=MIN(spriteBounds.top,r[1]);spriteBounds.right=MAX(spriteBounds.right,r[2]);spriteBounds.bottom=MAX(spriteBounds.bottom,r[3]);markSpriteTiles(r[0],r[1],r[2],r[3]);if(gunnerIntroTicks<45&&gunnerSceneRunning&&compositePixels){for(int y=MAX(0,r[1]);y<MIN(worldH,r[3]);y++)for(int x=MAX(0,r[0]);x<MIN(worldW,r[2]);x++){int n=y*ScreenInfo->pitch+x;if(compositePixels[n])composite565[n]=ScreenInfo->frameBuffer[n];}hasCompositePixels=1;}}}
+    drawWoodrowTrees();builderWaterDraw();
 }
 static uint32 compositePixel(int index,uint16 color){
     return compositePixels && compositePixels[index] && composite565[index]==color?compositePixels[index]:colors565[color];
 }
+static void builderWaterTintRect(int left,int top,int width,int height,int rgb,int owner){
+ if(boss.kind||!compositePixels)return;int l=MAX(0,left),t=MAX(0,top),r=MIN(worldW,left+width),b=MIN(worldH,top+height),alpha=96;
+ for(int y=t;y<b;y++)for(int x=l;x<r;x++){if(owner&&builderWaterOwnerAt&&builderWaterOwnerAt(x,y)!=owner)continue;if(!owner&&builderWaterOccluded&&builderWaterOccluded(x,y,65535))continue;int n=y*ScreenInfo->pitch+x;uint32 dst=compositePixel(n,ScreenInfo->frameBuffer[n]);int a=alpha+(dst>>24)*(255-alpha)/255,red=((rgb>>16)&255)*alpha/255+((dst>>16)&255)*(255-alpha)/255,green=((rgb>>8)&255)*alpha/255+((dst>>8)&255)*(255-alpha)/255,blue=(rgb&255)*alpha/255+(dst&255)*(255-alpha)/255;uint16 packed=(red>>3)<<11|(green>>2)<<5|(blue>>3);ScreenInfo->frameBuffer[n]=composite565[n]=packed;compositePixels[n]=((uint32)a<<24)|(red<<16)|(green<<8)|blue;}
+ if(r>l&&b>t){hasCompositePixels=1;spriteBounds.left=MIN(spriteBounds.left,l);spriteBounds.top=MIN(spriteBounds.top,t);spriteBounds.right=MAX(spriteBounds.right,r);spriteBounds.bottom=MAX(spriteBounds.bottom,b);markSpriteTiles(l,t,r,b);}
+}
+static void builderWaterActTop(int left,int top,int owner){if(boss.kind||!builderWaterActSurface||!compositePixels)return;static uint32 pixels[128*8];static int tick=-1,valid;if(tick!=frames){tick=frames;valid=builderWaterActSurface(frames,pixels);}if(!valid)return;for(int y=0;y<8;y++)for(int x=0;x<128;x++){int px=left+x,py=top+y;if(px<0||py<0||px>=worldW||py>=worldH||!pixels[y*128+x])continue;if(owner&&builderWaterOwnerAt&&builderWaterOwnerAt(px,top)!=owner)continue;if(builderWaterOccluded&&builderWaterOccluded(px,py,owner?owner:65535))continue;uint32 c=pixels[y*128+x];uint16 packed=(((c>>19)&31)<<11)|(((c>>10)&63)<<5)|((c>>3)&31);int n=py*ScreenInfo->pitch+px;ScreenInfo->frameBuffer[n]=composite565[n]=packed;compositePixels[n]=c;}hasCompositePixels=1;markSpriteTiles(left,top,left+128,top+8);}
 static void gunnerFlash(int alpha){
  if(alpha<=0||!compositePixels)return;int source=240*alpha/255;
  for(int y=0;y<worldH;y++)for(int x=0;x<worldW;x++){int n=y*ScreenInfo->pitch+x;uint32 dst=alpha<255?compositePixel(n,ScreenInfo->frameBuffer[n]):0;
@@ -1590,6 +1710,7 @@ void Desktop_DivePoolDraw(void){
  }hasCompositePixels=1;spriteBounds.left=MIN(spriteBounds.left,left);spriteBounds.top=MIN(spriteBounds.top,top);spriteBounds.right=MAX(spriteBounds.right,right);spriteBounds.bottom=MAX(spriteBounds.bottom,bottom);markSpriteTiles(left,top,right,bottom);
 }
 int Desktop_ChemicalPoolDraw(EntityChemicalPool*p){
+ if(desktopChemicalDraw(p))return 1;
  if(!ready||boss.kind!=15||!amoebaBossEntity((Entity*)p)||!compositePixels)return 0;
  int ox=(p->position.x>>16)-ScreenInfo->position.x,oy=ScreenInfo->position.y;
  int left=MAX(arenaLockLeft,MAX(0,ox-(p->updateRange.x>>16))),right=MIN(arenaLockRight,MIN(ScreenInfo->size.x,ox+(p->updateRange.x>>16)));
@@ -1617,10 +1738,12 @@ static void drawCompositedSpriteImpl(Animator*anim,Vector2*position,bool32 scree
     Entity*e=SceneInfo->entity;int ink=e?e->inkEffect:INK_NONE;
     EntityPlayer*terrainActor=e&&e->classID==Player->classID?(EntityPlayer*)e:e&&ImageTrail&&e->classID==ImageTrail->classID?((EntityImageTrail*)e)->player:NULL;
     int terrainMask=terrainVisible&&editorForegroundPixel&&terrainActor&&terrainActor->drawGroup==Zone->playerDrawGroup[0]&&!DebugMode->debugActive&&!nativeBossParentActive()&&!bossWindowOwn((Entity*)terrainActor);
-    int translucent=terrainMask || ink==INK_BLEND || ink==INK_ALPHA || ink==INK_ADD || ink==INK_SUB;
-    if(!compositePixels || (!translucent && !hasCompositePixels) || !e || !anim || !anim->frames){originalDrawSprite(anim,position,screenRelative);return;}
+    int waterMask=builderWaterNativeCount&&!boss.kind&&!screenRelative&&e&&e->classID!=DebugMode->classID;
+    int chemicalMask=!screenRelative&&e&&ChemicalBall&&e->classID==ChemicalBall->classID&&cpzOwns(e);
+    int translucent=chemicalMask || builderWaterDrawing || waterMask || terrainMask || ink==INK_BLEND || ink==INK_ALPHA || ink==INK_ADD || ink==INK_SUB;
+    if(!compositePixels || (!translucent && !hasCompositePixels) || !e || !anim || !anim->frames){profiledOriginalDrawSprite(anim,position,screenRelative);return;}
     const SpriteFrame*f=nativeSpriteFrame?nativeSpriteFrame(anim):NULL;
-    if(!f || (!translucent && ink!=INK_NONE)){originalDrawSprite(anim,position,screenRelative);return;}
+    if(!f || (!translucent && ink!=INK_NONE)){profiledOriginalDrawSprite(anim,position,screenRelative);return;}
     Vector2 pos=position?*position:e->position;int x=pos.x>>16,y=pos.y>>16;
     if(!screenRelative){x-=ScreenInfo->position.x;y-=ScreenInfo->position.y;}
     double sx=(e->drawFX&FX_SCALE)?e->scale.x/512.0:1,sy=(e->drawFX&FX_SCALE)?e->scale.y/512.0:1;
@@ -1629,23 +1752,36 @@ static void drawCompositedSpriteImpl(Animator*anim,Vector2*position,bool32 scree
     for(int n=0;n<4;n++){double px=f->pivotX+((n&1)?f->width:0),py=f->pivotY+((n&2)?f->height:0);if(flip&FLIP_X)px=-px;if(flip&FLIP_Y)py=-py;px*=sx;py*=sy;double tx=px*cs-py*sn,ty=px*sn+py*cs;minX=MIN(minX,tx);maxX=MAX(maxX,tx);minY=MIN(minY,ty);maxY=MAX(maxY,ty);}
     int l=MAX(0,x+(int)floor(minX)-3),t=MAX(0,y+(int)floor(minY)-3),r=MIN(ScreenInfo->size.x,x+(int)ceil(maxX)+3),b=MIN(ScreenInfo->size.y,y+(int)ceil(maxY)+3);
     int w=r-l,h=b-t,pitch=ScreenInfo->pitch;if(w<=0 || h<=0)return;
+    int waterStyles=waterMask?builderWaterStyles(l,t,r,b):0;waterMask=waterStyles!=0;
+    if(chemicalMask)cpzChemicalMask(l,t,w,h);
+    translucent=chemicalMask||builderWaterDrawing||waterMask||terrainMask||ink==INK_BLEND||ink==INK_ALPHA||ink==INK_ADD||ink==INK_SUB;
     if(!translucent){int overlaps=0;for(int yy=t;yy<b && !overlaps;yy++)for(int xx=l;xx<r;xx++)if(compositePixels[yy*pitch+xx]){overlaps=1;break;}
-        if(!overlaps){originalDrawSprite(anim,position,screenRelative);return;}}
+        if(!overlaps){profiledOriginalDrawSprite(anim,position,screenRelative);return;}
+        static int(*fast)(const void*,const void*,int,uint32*,uint16*,const uint32*);static int bound;if(!bound){bound=1;if(!getenv("DESKTOP_MANIA_REFERENCE_SPRITES"))fast=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_DrawOpaqueComposite");}if(fast&&fast(anim,position,screenRelative,compositePixels,composite565,colors565))return;}
     size_t count=(size_t)w*h;
     if(count>spriteScratchCapacity){
         uint16*before=malloc(count*2),*source=malloc(count*2);
-        if(!before || !source){free(before);free(source);originalDrawSprite(anim,position,screenRelative);return;}
+        if(!before || !source){free(before);free(source);profiledOriginalDrawSprite(anim,position,screenRelative);return;}
         free(spriteBefore);free(spriteSource);spriteBefore=before;spriteSource=source;spriteScratchCapacity=count;
     }
     for(int yy=0;yy<h;yy++){uint16*row=&ScreenInfo->frameBuffer[(t+yy)*pitch+l];memcpy(&spriteBefore[yy*w],row,w*2);for(int xx=0;xx<w;xx++)row[xx]=0xF81F;}
     int originalInk=e->inkEffect,originalAlpha=e->alpha;e->inkEffect=INK_NONE;
-    originalDrawSprite(anim,position,screenRelative);e->inkEffect=originalInk;
+    profiledOriginalDrawSprite(anim,position,screenRelative);e->inkEffect=originalInk;
     for(int yy=0;yy<h;yy++){uint16*row=&ScreenInfo->frameBuffer[(t+yy)*pitch+l];memcpy(&spriteSource[yy*w],row,w*2);memcpy(row,&spriteBefore[yy*w],w*2);}
+    if(waterStyles&7){
+        if(count*3>builderWaterWetCapacity){uint16*data=realloc(builderWaterWetSource,count*3*2);if(data){builderWaterWetSource=data;builderWaterWetCapacity=count*3;}else waterStyles&=8;}
+        for(int style=0;style<3;style++)if((waterStyles&(1<<style))&&builderWaterPaletteBegin&&builderWaterPaletteEnd){
+            for(int yy=t;yy<b;yy++)for(int xx=l;xx<r;xx++)ScreenInfo->frameBuffer[yy*pitch+xx]=0xF81F;
+            int changed=builderWaterPaletteBegin(style);if(changed)builderWaterCharacterPalette(terrainActor,style);e->inkEffect=INK_NONE;profiledOriginalDrawSprite(anim,position,screenRelative);e->inkEffect=originalInk;if(changed)builderWaterPaletteEnd();
+            for(int yy=0;yy<h;yy++){memcpy(builderWaterWetSource+style*count+yy*w,ScreenInfo->frameBuffer+(t+yy)*pitch+l,w*2);memcpy(ScreenInfo->frameBuffer+(t+yy)*pitch+l,spriteBefore+yy*w,w*2);}
+        }
+    }
     int alpha=ink==INK_BLEND?128:ink==INK_NONE?255:CLAMP(originalAlpha,0,255);
     if(!alpha)return;
     // Composite premultiplied RGBA against actual sprite pixels, never the magenta clear color.
     for(int yy=0;yy<h;yy++)for(int xx=0;xx<w;xx++){
-        int n=yy*w+xx,index=(t+yy)*pitch+l+xx;uint16 source=spriteSource[n];if(source==0xF81F||(terrainMask&&editorForegroundPixel(l+xx,t+yy)))continue;
+        int n=yy*w+xx,index=(t+yy)*pitch+l+xx;uint16 source=spriteSource[n];if(source==0xF81F||(chemicalMask&&cpzChemicalCover[n])||(terrainMask&&editorForegroundPixel(l+xx,t+yy))||(builderWaterDrawing&&builderWaterOccluded&&builderWaterOccluded(l+xx,t+yy,builderWaterSurfaceOwner?builderWaterSurfaceOwner:65535)))continue;
+        if(waterMask&&builderWaterPoint){int water=builderWaterPoint(l+xx,t+yy);if(water>0&&water<=3&&(waterStyles&(1<<(water-1)))&&builderWaterWetSource){uint16 wet=builderWaterWetSource[(water-1)*count+n];if(wet!=0xF81F)source=wet;}else if(water<0)source=desktopWaterPoolColor(source,water);}
         uint32 src=colors565[source],dst=compositePixel(index,spriteBefore[n]);
         int da=dst>>24,dr=(dst>>16)&255,dg=(dst>>8)&255,db=dst&255;
         int sr=(src>>16)&255,sg=(src>>8)&255,sb=src&255,a,red,green,blue;
@@ -1658,15 +1794,16 @@ static void drawCompositedSpriteImpl(Animator*anim,Vector2*position,bool32 scree
         ScreenInfo->frameBuffer[index]=packed;hasCompositePixels=1;
     }
 }
-static void drawCompositedSprite(Animator*anim,Vector2*position,bool32 screenRelative){Desktop_PhantomClip(1);Desktop_BossWindowClip(SceneInfo->entity,1);if(bossWindowOwn(SceneInfo->entity)&&bossWindowOpacity()==255)originalDrawSprite(anim,position,screenRelative);else drawCompositedSpriteImpl(anim,position,screenRelative);Desktop_BossWindowClip(SceneInfo->entity,0);Desktop_PhantomClip(0);}
+static void drawCompositedSprite(Animator*anim,Vector2*position,bool32 screenRelative){Desktop_PhantomClip(1);Desktop_BossWindowClip(SceneInfo->entity,1);if(bossWindowOwn(SceneInfo->entity)&&bossWindowOpacity()==255)profiledOriginalDrawSprite(anim,position,screenRelative);else drawCompositedSpriteImpl(anim,position,screenRelative);Desktop_BossWindowClip(SceneInfo->entity,0);Desktop_PhantomClip(0);}
 static void markWrappedSprite(Animator*anim,Vector2*pos,Entity*e){const SpriteFrame*f=nativeSpriteFrame?nativeSpriteFrame(anim):NULL;if(!f)return;int x=(pos->x>>16)-ScreenInfo->position.x,y=(pos->y>>16)-ScreenInfo->position.y,r=MAX(abs(f->pivotX)+f->width,abs(f->pivotY)+f->height)+8;if(e->drawFX&FX_SCALE)r=(int)(r*(double)MAX(abs(e->scale.x),abs(e->scale.y))/512)+8;if(e->drawFX&FX_ROTATE)r*=2;if(x+r<0||x-r>=worldW||y+r<0||y-r>=worldH)return;markSpriteTiles(x-r,y-r,x+r,y+r);spriteBounds.left=MIN(spriteBounds.left,x-r);spriteBounds.right=MAX(spriteBounds.right,x+r);spriteBounds.top=MIN(spriteBounds.top,y-r);spriteBounds.bottom=MAX(spriteBounds.bottom,y+r);recordItemBounds(e,x-r,y-r,x+r,y+r);}
 static void drawSprite(Animator *anim,Vector2 *position,bool32 screenRelative)
 {
+    LARGE_INTEGER sp[5];if(spriteProfileEnabled)QueryPerformanceCounter(&sp[0]);
     stabilityCheck("sprite begin");
-    if(drawingHUD){int scoped=beginSpritePalette&&beginSpritePalette(anim);originalDrawSprite(anim,position,screenRelative);if(scoped)endSpritePalette();return;}
+    if(drawingHUD){int scoped=beginSpritePalette&&beginSpritePalette(anim);profiledOriginalDrawSprite(anim,position,screenRelative);if(scoped)endSpritePalette();return;}
     if(anim && anim->frames){
         const SpriteFrame *f=nativeSpriteFrame?nativeSpriteFrame(anim):NULL;
-        if(!f){spriteBounds=(RECT){0,0,worldW,worldH};originalDrawSprite(anim,position,screenRelative);return;}
+        if(!f){spriteBounds=(RECT){0,0,worldW,worldH};profiledOriginalDrawSprite(anim,position,screenRelative);return;}
         Entity *e=SceneInfo->entity;Vector2 p=position?*position:e->position;
         int x=p.x>>16,y=p.y>>16;
         if(!screenRelative){x-=ScreenInfo->position.x;y-=ScreenInfo->position.y;}
@@ -1682,13 +1819,17 @@ static void drawSprite(Animator *anim,Vector2 *position,bool32 screenRelative)
         spriteBounds.top=MIN(spriteBounds.top,y-radius);spriteBounds.bottom=MAX(spriteBounds.bottom,y+radius);markSpriteTiles(x-radius,y-radius,x+radius,y+radius);
     }
     Entity*e=SceneInfo->entity;
+    if(spriteProfileEnabled)QueryPerformanceCounter(&sp[1]);
     EntityPlayer*paletteOwner=e&&e->classID==Player->classID?(EntityPlayer*)e:(e&&ImageTrail&&e->classID==ImageTrail->classID?((EntityImageTrail*)e)->player:NULL);
     if(paletteOwner)Desktop_BeginPlayerPalette(paletteOwner);
-    int crossPalette=lifeDrawing==2 || (e && ((Explosion&&e->classID==Explosion->classID) || (Debris&&e->classID==Debris->classID) || e->classID==Platform->classID || (Ring&&e->classID==Ring->classID) || (Spikes&&e->classID==Spikes->classID) || (e->classID<256 && externalClass[e->classID])));
-    if(e && e->classID==DebugMode->classID && DebugMode->itemID<DebugMode->itemCount){int id=DebugMode->classIDs[DebugMode->itemID];crossPalette=id==Platform->classID || (id<256 && externalClass[id]);}
+    int crossPalette=(e&&e->classID<1024&&badnikPaletteClass[e->classID])||lifeDrawing==2 || (!boss.kind&&editorIsDecoration(e)) || (!boss.kind&&builderWaterNativeCount&&e&&Water&&e->classID==Water->classID) || (e && ((Explosion&&e->classID==Explosion->classID) || (Debris&&e->classID==Debris->classID) || e->classID==Platform->classID || (Ring&&e->classID==Ring->classID) || (Spikes&&e->classID==Spikes->classID) || (Reagent&&e->classID==Reagent->classID&&cpzOwns(e)) || (ChemBubble&&e->classID==ChemBubble->classID&&desktopChemicalOwned(((EntityChemBubble*)e)->parent)) || (e->classID<256 && externalClass[e->classID])));
+    if(e && e->classID==DebugMode->classID && DebugMode->itemID<DebugMode->itemCount){int id=DebugMode->classIDs[DebugMode->itemID];crossPalette=(id<1024&&badnikPaletteClass[id])||(editorMode&&editorCategory==4)||id==Platform->classID || (id<256 && externalClass[id]);}
     static int(*characterPalette)(const void*,int);if(!characterPalette)characterPalette=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_BeginCharacterPalette");
     uint32 spiderBumperColour=boss.kind==19?RSDK.GetPaletteEntry(0,18):0;
-    int paletteChanged=paletteOwner&&characterPalette?characterPalette(anim,opponentPalette(paletteOwner->characterID)):crossPalette&&beginSpritePalette&&beginSpritePalette(anim);
+    static int(*monitorPalette)(const void*,int);if(!monitorPalette)monitorPalette=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_BeginMonitorPalette");
+    int monitor=e&&ItemBox&&(e->classID==ItemBox->classID||(e->classID==DebugMode->classID&&DebugMode->itemID<DebugMode->itemCount&&DebugMode->classIDs[DebugMode->itemID]==ItemBox->classID));
+    int paletteChanged=paletteOwner&&characterPalette?characterPalette(anim,opponentPalette(paletteOwner->characterID)):monitor&&monitorPalette?monitorPalette(anim,Zone->timer):crossPalette&&beginSpritePalette&&beginSpritePalette(anim);
+    if(paletteChanged&&ChemicalBall&&e&&((e->classID==ChemicalBall->classID&&cpzOwns(e))||(!editorMode&&e->classID==DebugMode->classID&&DebugMode->itemID<DebugMode->itemCount&&DebugMode->classIDs[DebugMode->itemID]==ChemicalBall->classID))){static int(*chemicalPalette)(int);if(!chemicalPalette)chemicalPalette=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_ApplyChemicalBallPalette");if(chemicalPalette)chemicalPalette(e->classID==DebugMode->classID?0:Zone->timer);}
     if(paletteChanged&&boss.kind==19&&bossWindowOwn(e)&&!paletteOwner){static void(*nativeColours)(void);if(!nativeColours)nativeColours=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_BossArenaSpriteColours");if(nativeColours)nativeColours();for(int bank=0;bank<8;bank++)RSDK.SetPaletteEntry(bank,18,spiderBumperColour);}
     if(paletteChanged&&paletteOwner&&paletteOwner->superState==SUPERSTATE_NONE&&!paletteOwner->isTransforming){const uint32*colors=opponentColors(paletteOwner->characterID);int index=opponentPalette(paletteOwner->characterID);for(int bank=0;bank<8;bank++)for(int c=0;c<PLAYER_PRIMARY_COLOR_COUNT;c++)RSDK.SetPaletteEntry(bank,index+c,colors[c]);}
     int savedInk=e?e->inkEffect:0,savedAlpha=e?e->alpha:0;int dropFade=e==(Entity*)player()&&lifeDropFade>0;
@@ -1699,7 +1840,8 @@ static void drawSprite(Animator *anim,Vector2 *position,bool32 screenRelative)
     if(boss.kind==25&&kingEntity(e))machineAlpha=boss.finish?MIN(255,boss.finish*255/24):MIN(255,boss.entryTicks*255/24);
     if(dropFade||buddyFade||machineAlpha<255){e->inkEffect=INK_ALPHA;e->alpha=MIN(savedInk==INK_ALPHA?savedAlpha:255,machineAlpha<255?machineAlpha:buddyFade?buddyPhaseAlpha:(lifeDropFade-1)*255/48);}
     static int(*divePalette)(int,int);if(!divePalette)divePalette=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_DivePalette");int wetScope=boss.kind==22&&boss.phase&&diveEntity(e)&&divePalette;if(wetScope)divePalette(1,diveWaterY-ScreenInfo->position.y);
-    drawCompositedSprite(anim,position,screenRelative);if(wetScope)divePalette(0,0);
+    if(spriteProfileEnabled)QueryPerformanceCounter(&sp[2]);
+    drawCompositedSprite(anim,position,screenRelative);if(spriteProfileEnabled)QueryPerformanceCounter(&sp[3]);if(wetScope)divePalette(0,0);
     if(e && ((wrapScreen&&e->classID==Player->classID&&!bossArenaLocked())||objectWraps(e)||(boss.kind==17&&gigaEntity(e)))){
         Vector2 pos=position?*position:e->position;int x=pos.x>>16;
         if(boss.kind==17&&gigaEntity(e)){pos.x+=fixed(worldW);markWrappedSprite(anim,&pos,e);drawCompositedSprite(anim,&pos,screenRelative);pos.x-=fixed(worldW*2);markWrappedSprite(anim,&pos,e);drawCompositedSprite(anim,&pos,screenRelative);}else if(x<64){pos.x+=fixed(worldW);markWrappedSprite(anim,&pos,e);drawCompositedSprite(anim,&pos,screenRelative);spriteBounds.right=worldW;}
@@ -1709,6 +1851,7 @@ static void drawSprite(Animator *anim,Vector2 *position,bool32 screenRelative)
     if(paletteChanged)endSpritePalette();
     if(paletteOwner)Desktop_EndPlayerPalette(paletteOwner);
     stabilityCheck("sprite end");
+    if(spriteProfileEnabled){QueryPerformanceCounter(&sp[4]);spriteProfileCalls++;if(e&&e->classID<256)spriteProfileClassMs[e->classID]+=(sp[3].QuadPart-sp[2].QuadPart)*1000.0/perfFrequency.QuadPart;for(int n=0;n<4;n++)spriteProfileMs[n]+=(sp[n+1].QuadPart-sp[n].QuadPart)*1000.0/perfFrequency.QuadPart;}
 }
 static void hudElement(int frame,int x,int y)
 {
@@ -1808,10 +1951,10 @@ static void presentFrame(void)
 {
     
     if(!ready)return;
-    if(presentationFPS==30 && (frames&1))return;
+    if(presentationFPS==30 && (frames&1)){performanceReportEndFrame(0);return;}
     LARGE_INTEGER begin,end;QueryPerformanceCounter(&begin);
-    nativeBossDraw();
-    drawDebugCaption();
+    LARGE_INTEGER bossBegin,bossEnd;int measureBoss=(testMode||performanceReportActive)&&nativeBossParentActive();if(measureBoss)QueryPerformanceCounter(&bossBegin);nativeBossDraw();if(measureBoss){QueryPerformanceCounter(&bossEnd);profileBossDrawMs+=(bossEnd.QuadPart-bossBegin.QuadPart)*1000.0/perfFrequency.QuadPart;}
+    drawDebugCaption();editorDrawOverlayCaption();
     lifecycleDraw();
     if(erzEndingAlpha()>0)gunnerFlash(erzEndingAlpha());
     if(boss.kind==29&&laundroFlash>0)gunnerFlash(MIN(255,laundroFlash*255/12));
@@ -1861,6 +2004,7 @@ static void presentFrame(void)
     }
     QueryPerformanceCounter(&end);
     double elapsed=(end.QuadPart-begin.QuadPart)*1000.0/perfFrequency.QuadPart;
+    performanceReportEndFrame(elapsed);
     presentTotalMs+=elapsed;presentMaxMs=MAX(presentMaxMs,elapsed);
     if(++perfFrames==300){
         char text[200];double seconds=(end.QuadPart-perfStart.QuadPart)/(double)perfFrequency.QuadPart;
@@ -1868,6 +2012,7 @@ static void presentFrame(void)
         perfFrames=0;perfStart=end;presentTotalMs=presentMaxMs=0;
     }
 }
+#include "DesktopPerformanceReport.inc"
 #include "DesktopPerformance91.inc"
 static void init(void)
 {
@@ -1876,7 +2021,7 @@ static void init(void)
     testMode=getenv("DESKTOP_MANIA_TEST")!=NULL;testNativePresentation=testMode&&getenv("DESKTOP_MANIA_NATIVE_PRESENTATION")!=NULL;
     GetFullPathNameA("DesktopSettings.ini",MAX_PATH,settingsFile,NULL);
     if(!testMode){
-        bossMusicEnabled=GetPrivateProfileIntA("Desktop","BossMusic",1,settingsFile);bossRush=GetPrivateProfileIntA("Desktop","BossRush",0,settingsFile);autoRunMode=CLAMP(GetPrivateProfileIntA("Desktop","AutoRun",0,settingsFile),0,3);wrapObjects=GetPrivateProfileIntA("Desktop","WrapObjects",1,settingsFile);loadSpawnOptions();
+        multipleBosses=GetPrivateProfileIntA("Desktop","MultipleBosses",0,settingsFile)!=0;bossMusicEnabled=GetPrivateProfileIntA("Desktop","BossMusic",1,settingsFile);bossRush=GetPrivateProfileIntA("Desktop","BossRush",0,settingsFile);autoRunMode=CLAMP(GetPrivateProfileIntA("Desktop","AutoRun",0,settingsFile),0,3);wrapObjects=GetPrivateProfileIntA("Desktop","WrapObjects",1,settingsFile);loadSpawnOptions();
         effectsEnabled=GetPrivateProfileIntA("Desktop","SoundEffects",1,settingsFile);soundEnabled=GetPrivateProfileIntA("Desktop","Sound",1,settingsFile);
         musicEnabled=GetPrivateProfileIntA("Desktop","Music",0,settingsFile);
         infiniteLives=GetPrivateProfileIntA("Desktop","InfiniteLives",1,settingsFile);
@@ -1884,7 +2029,7 @@ static void init(void)
         showStats=GetPrivateProfileIntA("Desktop","ShowStats",1,settingsFile);
         controls=GetPrivateProfileIntA("Desktop","KeyboardControl",1,settingsFile);
         focusOnClick=GetPrivateProfileIntA("Desktop","ClickToFocus",1,settingsFile);
-        behindFocusedWindow=GetPrivateProfileIntA("Desktop","BehindFocusedWindow",0,settingsFile);windowCollision=GetPrivateProfileIntA("Desktop","WindowsSolid",1,settingsFile);itemsFollowTaskbar=GetPrivateProfileIntA("Desktop","ItemsFollowTaskbar",0,settingsFile);
+        editorWaterSnap=GetPrivateProfileIntA("Desktop","SnapWaterRegions",1,settingsFile);behindFocusedWindow=GetPrivateProfileIntA("Desktop","BehindFocusedWindow",0,settingsFile);windowCollision=GetPrivateProfileIntA("Desktop","WindowsSolid",1,settingsFile);itemsFollowTaskbar=GetPrivateProfileIntA("Desktop","ItemsFollowTaskbar",0,settingsFile);
         pushWindows=GetPrivateProfileIntA("Desktop","PushWindows",1,settingsFile);
         knucklesClimb=GetPrivateProfileIntA("Desktop","KnucklesClimb",1,settingsFile);
         musicRotationMode=CLAMP(GetPrivateProfileIntA("Desktop","MusicRotation",0,settingsFile),0,2);musicRotationMinutes=GetPrivateProfileIntA("Desktop","MusicRotationMinutes",5,settingsFile)==10?10:5;
@@ -1896,12 +2041,13 @@ static void init(void)
         instaShield=GetPrivateProfileIntA("Desktop","InstaShield",0,settingsFile);
         peelout=GetPrivateProfileIntA("Desktop","Peelout",0,settingsFile);
     }
+    spriteProfileEnabled=getenv("DESKTOP_MANIA_PROFILE")!=NULL;
     SetProcessDPIAware();
     originX=GetSystemMetrics(SM_XVIRTUALSCREEN);originY=GetSystemMetrics(SM_YVIRTUALSCREEN);
     physicalW=GetSystemMetrics(SM_CXVIRTUALSCREEN);physicalH=GetSystemMetrics(SM_CYVIRTUALSCREEN);testDisplayOffsetX=testMode&&testNativePresentation?physicalW+2048:0;
-    worldW=(int)(CLAMP((double)physicalW*240/physicalH,320,1280)*2.5+0.5);
-    scaleX=(double)physicalW/worldW;scaleY=(double)physicalH/worldH;
-    MONITORINFO mainInfo={sizeof(mainInfo)};POINT mainPoint={0,0};GetMonitorInfo(MonitorFromPoint(mainPoint,MONITOR_DEFAULTTOPRIMARY),&mainInfo);mainMonitor=mainInfo.rcMonitor;
+    if(testMode){int tw,th;const char*size=getenv("DESKTOP_MANIA_TEST_SIZE");if(size&&sscanf(size,"%dx%d",&tw,&th)==2&&tw>=320&&tw<=3200&&th>=240&&th<=1200){physicalW=tw;physicalH=th;}}
+    displayInitialize();testDisplayOffsetX=testMode&&testNativePresentation?physicalW+2048:0;
+    void(*backgroundBounds)(int,int,int,int)=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_BackgroundSurfaceBounds");if(backgroundBounds)backgroundBounds(originX,originY,physicalW,physicalH);
     xSamples=malloc(physicalW*sizeof(int));xSampleEnds=malloc(physicalW*sizeof(int));for(int x=0;x<physicalW;x++)xSamples[x]=CLAMP((int)(x/scaleX),0,worldW-1);for(int x=physicalW-1;x>=0;x--)xSampleEnds[x]=x+1<physicalW&&xSamples[x]==xSamples[x+1]?xSampleEnds[x+1]:x+1;
     for(unsigned c=0;c<65536;c++){unsigned r=(c>>11)&31,g=(c>>5)&63,b=c&31;colors565[c]=c==0xF81F?0:0xFF000000|((r*255/31)<<16)|((g*255/63)<<8)|(b*255/31);}
     RSDK.SetScreenSize(0,worldW,worldH);
@@ -1954,6 +2100,7 @@ prepareGame:
         DebugMode->classIDs[count]=id;DebugMode->draw[count]=DebugMode->draw[i];DebugMode->spawn[count]=DebugMode->spawn[i];count++;
     }
     DebugMode->itemCount=count;DebugMode->itemID=DebugMode->itemType=0;
+    for(int i=0;i<DebugMode->itemCount;i++)if(ItemBox&&DebugMode->classIDs[i]==ItemBox->classID)DebugMode->draw[i]=monitorPreview;
     if(Spring)DebugMode_AddObject(Spring->classID,springPreview,springSpawn);
     if(Spikes)DebugMode_AddObject(Spikes->classID,spikesPreview,spikesSpawn);
     nativeSpriteFrame=(const SpriteFrame*(*)(const void*))GetProcAddress(GetModuleHandle(NULL),"Desktop_GetSpriteFrame");
@@ -1963,19 +2110,19 @@ prepareGame:
     if(Platform){loadPlatformStyles();DebugMode_AddObject(Platform->classID,platformPreview,platformSpawn);
         DebugMode_AddObject(Platform->classID,platformLRPreview,platformLRSpawn);DebugMode_AddObject(Platform->classID,platformUDPreview,platformUDSpawn);}
     if(SpecialRing)DebugMode_AddObject(SpecialRing->classID,bigRingPreview,bigRingSpawn);
-    loadExtraItems();auditItemSounds();
+    loadExtraItems();auditItemSounds();bindBadnikPalettes();
     globals->medalMods|=MEDAL_DEBUGMODE|MEDAL_NOTIMEOVER;globals->playerID=ID_SONIC;
     applyAbilities();
     RSDK.SetDrawGroupProperties(0,false,clearFrame);RSDK.SetDrawGroupProperties(15,false,presentFrame);
     originalDrawSprite=RSDK.DrawSprite;RSDK.DrawSprite=drawSprite;RSDK.FillScreen=desktopFillScreen;
     nativeSpriteFrame=(const SpriteFrame*(*)(const void*))GetProcAddress(GetModuleHandle(NULL),"Desktop_GetSpriteFrame");
-    for(int n=0;n<DebugMode->itemCount;n++)if(DebugMode->classIDs[n]<1024)wrappedClasses[DebugMode->classIDs[n]]=1;if(Bridge&&Bridge->classID<1024)wrappedClasses[Bridge->classID]=1;if(Decoration&&Decoration->classID<1024)wrappedClasses[Decoration->classID]=1;
+    for(int n=0;n<DebugMode->itemCount;n++)if(DebugMode->classIDs[n]<1024)wrappedClasses[DebugMode->classIDs[n]]=1;if(ChemicalPool&&ChemicalPool->classID<1024)wrappedClasses[ChemicalPool->classID]=1;if(Bridge&&Bridge->classID<1024)wrappedClasses[Bridge->classID]=1;if(Decoration&&Decoration->classID<1024)wrappedClasses[Decoration->classID]=1;
     originalTileCollision=RSDK.ObjectTileCollision;originalTileGrip=RSDK.ObjectTileGrip;
     RSDK.ObjectTileCollision=tileCollision;RSDK.ObjectTileGrip=tileGrip;
     globals->superMusicEnabled=superMusicEnabled;ready=1;
     if(!testMode){int character=GetPrivateProfileIntA("Desktop","Character",ID_SONIC,settingsFile);if(character==ID_SONIC||character==ID_TAILS||character==ID_KNUCKLES||character==ID_MIGHTY||character==ID_RAY)Player_ChangeCharacter(player(),character);}
     resetPlayer();initHUD();setSound(soundEnabled);setEffects(effectsEnabled);
-    introAudioEnabled=GetPrivateProfileIntA("Desktop","IntroAudio",1,settingsFile);exitAudioEnabled=GetPrivateProfileIntA("Desktop","ExitAudio",1,settingsFile);
+    exitWithBuddy=GetPrivateProfileIntA("Desktop","ExitWithBuddy",1,settingsFile);introAudioEnabled=GetPrivateProfileIntA("Desktop","IntroAudio",1,settingsFile);exitAudioEnabled=GetPrivateProfileIntA("Desktop","ExitAudio",1,settingsFile);
     startupAnimation=testMode&&!getenv("DESKTOP_MANIA_STARTUP_TEST")?2:CLAMP(GetPrivateProfileIntA("Desktop","StartupAnimation",0,settingsFile),0,2);
     if(!lifecycleBeginIntro(startupAnimation))setMusic(musicEnabled);backgroundInitialize();
     if(!testMode){int savedBuddy=GetPrivateProfileIntA("Desktop","Buddy",0,settingsFile);
@@ -1987,17 +2134,29 @@ prepareGame:
 static void key(InputState *k,int vk,int allow)
 {
     int down=allow && ((GetAsyncKeyState(vk)&0x8000)!=0 || (testMode&&testSelectionFrames>0&&testSelectionKey==vk));
-    k->press=down&&!oldKeys[vk];k->down=down;ULONGLONG now=GetTickCount64();if(DebugMode->debugActive&&(vk=='A'||vk=='S'||vk=='D')){if(k->press||(down&&!selectionStart[vk]))selectionStart[vk]=selectionLast[vk]=now;if(down&&now-selectionStart[vk]>=1000){selectionRepeatActive=1;if(now-selectionLast[vk]>=75){k->press=true;selectionLast[vk]=now;}}if(!down)selectionStart[vk]=selectionLast[vk]=0;}oldKeys[vk]=down;
+    k->press=down&&!oldKeys[vk];k->down=down;ULONGLONG now=GetTickCount64();if(DebugMode->debugActive&&(vk=='A'||vk=='S'||vk=='D')){if(k->press||(down&&!selectionStart[vk]))selectionStart[vk]=selectionLast[vk]=now;if(down&&now-selectionStart[vk]>=1000){selectionRepeatActive=1;if(now-selectionLast[vk]>=(now-selectionStart[vk]>=3000?25:75)){k->press=true;selectionLast[vk]=now;}}if(!down)selectionStart[vk]=selectionLast[vk]=0;}oldKeys[vk]=down;
 }
 
 #include "DesktopDragTests.inc"
+#include "DesktopBuilderTests.inc"
+#include "DesktopLevelObjectTests.inc"
+#include "DesktopGameScaleTests.inc"
+#include "DesktopCorrections20Tests.inc"
+#include "DesktopLayoutSlotTests.inc"
+#include "DesktopFeatures21Tests.inc"
+#include "DesktopVariants22Tests.inc"
+#include "DesktopDisplayTests.inc"
+#include "DesktopInteractions26Tests.inc"
+#include "DesktopExit27Tests.inc"
 void Desktop_Tick(void)
 {
     if(backgroundMode()){backgroundChildTick();return;}
     if(!ready){if(Player && player()->classID==Player->classID)init();if(!ready)return;}
     
+    performanceReportBeginFrame();
     stabilityCheck("tick begin");
-    frames++;if(buddyPhaseAlpha<buddyPhaseTarget)buddyPhaseAlpha=MIN(buddyPhaseTarget,buddyPhaseAlpha+6);else if(buddyPhaseAlpha>buddyPhaseTarget)buddyPhaseAlpha=MAX(buddyPhaseTarget,buddyPhaseAlpha-6);musicFadeTick();if(lifecycleMode!=3){backgroundTrackMovement();backgroundRotate();}if(!lifecycleMode)rotateMusic();pollBuddyController();stabilityCheck("controller poll");lifecycleTick();if(terrainDragging&&!testMode){POINT mouse;GetCursorPos(&mouse);editorDragMove(wx(mouse.x),wy(mouse.y));}
+    if(!boss.kind&&(lifecycleMode==0||lifecycleMode==2))editorSceneryTick();
+    debugObserve();frames++;if(buddyPhaseAlpha<buddyPhaseTarget)buddyPhaseAlpha=MIN(buddyPhaseTarget,buddyPhaseAlpha+6);else if(buddyPhaseAlpha>buddyPhaseTarget)buddyPhaseAlpha=MAX(buddyPhaseTarget,buddyPhaseAlpha-6);musicFadeTick();if(lifecycleMode!=3){backgroundTrackMovement();backgroundRotate();}if(!lifecycleMode)rotateMusic();pollBuddyController();stabilityCheck("controller poll");lifecycleTick();if(terrainDragging&&!testMode){POINT mouse;GetCursorPos(&mouse);editorDragMove(wx(mouse.x),wy(mouse.y));}
     if(!lifecycleMode)elapsedTicks++;
     int focused=testMode?testControlFocus:presentationWindow(GetForegroundWindow());
     static int previousFocus=-1;if(focused!=previousFocus){char note[80];snprintf(note,sizeof(note),"FOCUS active=%d simulationRunning=1",focused);logLine(note);previousFocus=focused;}
@@ -2005,12 +2164,12 @@ void Desktop_Tick(void)
     RSDKControllerState *c=&ControllerInfo[CONT_P1];memset(c,0,sizeof(*c));
     key(&c->keyLeft,VK_LEFT,allow);key(&c->keyRight,VK_RIGHT,allow);key(&c->keyUp,VK_UP,allow);key(&c->keyDown,VK_DOWN,allow);
     key(&c->keyC,VK_SPACE,allow);key(&c->keyX,'X',allow);key(&c->keyA,'A',allow);key(&c->keyB,'S',allow);
-    key(&c->keyY,'Z',allow);InputState reset={0};key(&reset,'R',allow);if(reset.press){if(boss.kind==21||boss.kind==22)removeBosses();resetPlayer();}
-    InputState editorKey={0};key(&editorKey,'E',allow);if(editorKey.press&&boss.kind!=21&&boss.kind!=22)editorToggle();InputState undoKey={0};key(&undoKey,'U',allow);if(undoKey.press&&editorMode)editorUndoLast();
+    key(&c->keyY,'Z',allow);key(&debugCategoryKey,VK_TAB,allow);key(&debugRotateKey,'C',allow);InputState reset={0};key(&reset,'R',allow);if(reset.press){if(boss.kind==21||boss.kind==22)removeBosses();resetPlayer();}
+    InputState editorKey={0};key(&editorKey,'E',allow);if(editorKey.press&&boss.kind!=21&&boss.kind!=22)editorToggle();InputState undoKey={0};key(&undoKey,'U',allow);if(undoKey.press&&editorMode)editorUndoLast();InputState redoKey={0};key(&redoKey,'Y',allow);if(redoKey.press&&editorMode)editorRedoLast();
     InputState eraseKey={0};key(&eraseKey,VK_BACK,allow);if(eraseKey.press&&editorMode)editorPlace(5,0,player()->position.x>>16,player()->position.y>>16);
     InputState nextAct={0},prevAct={0};key(&nextAct,'L',allow);key(&prevAct,'P',allow);if(editorMode&&nextAct.press)editorChangeAct((editorAct+1)%editorActCount());if(editorMode&&prevAct.press)editorChangeAct((editorAct+editorActCount()-1)%editorActCount());
     if(testSelectionFrames>0)testSelectionFrames--;
-    InputState prevSection={0};key(&prevSection,'D',allow);if(prevSection.press){if(editorMode&&editorVariants())editorVariant=(editorVariant+editorVariants()-1)%editorVariants();else if(DebugMode->debugActive&&DebugMode->itemCount){DebugMode->itemID=(DebugMode->itemID+DebugMode->itemCount-1)%DebugMode->itemCount;DebugMode->itemType=0;}}
+    InputState prevSection={0};key(&prevSection,'D',allow);if(prevSection.press){if(editorMode&&editorVariants())editorVariant=(editorVariant+editorVariants()-1)%editorVariants();else if(DebugMode->debugActive&&DebugMode->itemCount){debugSelectStep(-1);}}
     
     InputState transformKey={0};key(&transformKey,'V',allow);
     if(transformKey.press && boss.kind!=21&&boss.kind!=22 && !dragging && !respawnTimer && !gameOver && player()->classID==Player->classID)
@@ -2019,13 +2178,13 @@ void Desktop_Tick(void)
     if(testMode){
         FILE *f=fopen("test-command.txt","r");if(f){char cmd[80];if(fgets(cmd,sizeof(cmd),f)){logLine(cmd);
             int a=0,b=0,d=0,v=0;
-            if(!strncmp(cmd,"pausefixture",12)){pauseTestStep=0;SetTimer(overlay,25002,1000,NULL);}else if(sscanf(cmd,"persistentmenu %d",&a)==1){testPersistentMenu=1;testMenuStep=0;testMenuExit=a;SetTimer(overlay,25001,400,NULL);PostMessageA(overlay,WM_APP+79,0,0);}else if(lifecycleTestCommand(cmd)){}else if(backgroundTestCommand(cmd)){}else if(sscanf(cmd,"menuselect %d",&a)==1){POINT pt={0,0};settingsCommand(a,pt);}else if(bossTestCommand(cmd)){}else if(!strncmp(cmd,"bossremove",10))removeBosses();else if(!strncmp(cmd,"bossspawn",9))spawnSilverBoss();else if(!strncmp(cmd,"bossreport",10))bossReport();else if(sscanf(cmd,"bossstate %d",&a)==1&&bossSlot>=0){EntitySilverSonic*b=RSDK_GET_ENTITY(bossSlot,SilverSonic);if(b->classID==SilverSonic->classID){b->timer=0;b->state=a==0?SilverSonic_State_Roll:a==1?SilverSonic_State_Boost_Ground:a==2?SilverSonic_State_RollRebound:a==4?SilverSonic_State_RollJump:SilverSonic_State_FinishedAttack;b->groundVel=b->velocity.x=fixed(8);b->velocity.y=a==4?-0x68000:0;b->onGround=a!=2&&a!=4;RSDK.SetSpriteAnimation(SilverSonic->aniFrames,a<3?SSONIC_ANI_JUMP:SSONIC_ANI_IDLE,&b->animator,true,0);}}else if((!strncmp(cmd,"opponentfly",11)&&hostileCPU)||!strncmp(cmd,"flightfixture",13)){if(!strncmp(cmd,"flightfixture",13)){resetPlayer();respawnTimer=gameOver=0;EntityPlayer*p=player();p->position=(Vector2){fixed(worldW/2),fixed(worldH-20)};p->onGround=true;p->state=Player_State_Ground;spawnOpponent(1,worldW/2-140,worldH-40);}EntityPlayer*b=opponentPlayer();Entity*save=SceneInfo->entity;SceneInfo->entity=(Entity*)b;b->superState=SUPERSTATE_SUPER;b->isTransforming=false;b->nextGroundState=b->nextAirState=StateMachine_None;Player_UpdatePhysicsState(b);b->state=Player_State_Air;b->jumpAbilityState=1;b->jumpPress=true;b->onGround=false;b->position=(Vector2){player()->position.x-fixed(140),player()->position.y-fixed(20)};b->velocity=(Vector2){fixed(4),0};opponent.charge=opponent.dropActive=0;ERZStart_Player_StartSuperFly();opponent.flightAimFrames=0;SceneInfo->entity=save;}else if(!strncmp(cmd,"bossgrab",8)&&bossSlot>=0){Entity*e=RSDK_GET_ENTITY_GEN(bossSlot);grabItemAt(e->position.x>>16,e->position.y>>16);}else if(!strncmp(cmd,"bossdefeat",10)&&bossSlot>=0){EntitySilverSonic*b=RSDK_GET_ENTITY(bossSlot,SilverSonic);Entity*save=SceneInfo->entity;SceneInfo->entity=(Entity*)b;EntityPlayer*p=player();p->position=b->position;p->velocity.y=fixed(2);p->state=Player_State_Air;p->onGround=false;p->blinkTimer=0;RSDK.SetSpriteAnimation(p->aniFrames,ANI_JUMP,&p->animator,true,0);SilverSonic_CheckPlayerCollisions_Badnik();SceneInfo->entity=save;}else if(sscanf(cmd,"editorplace %d %d %d %d",&a,&v,&b,&d)==4)editorPlace(a,v,b,d);
+            if(!strncmp(cmd,"objectvisual27checks",20))objectVisual27Checks();else if(!strncmp(cmd,"monitor28checks",15))monitor28Checks();else if(!strncmp(cmd,"water28checks",13))water28Checks();else if(!strncmp(cmd,"water27reference",16))water27Reference();else if(!strncmp(cmd,"menu27checks",12))menu27Checks();else if(!strncmp(cmd,"exit27checks",12))exit27Checks();else if(!strncmp(cmd,"buddy27checks",13))buddy27Checks();else if(!strncmp(cmd,"death26fixture",14))death26Fixture();else if(!strncmp(cmd,"death26report",13))death26Report();else if(!strncmp(cmd,"interactions26checks",20))interactions26Checks();else if(!strncmp(cmd,"layouts25save",13))layoutSlotChecks(0);else if(!strncmp(cmd,"layouts25load",13))layoutSlotChecks(1);else if(!strncmp(cmd,"pausefixture",12)){pauseTestStep=0;SetTimer(overlay,25002,1000,NULL);}else if(sscanf(cmd,"persistentmenu %d",&a)==1){testPersistentMenu=1;testMenuStep=0;testMenuExit=a;SetTimer(overlay,25001,400,NULL);PostMessageA(overlay,WM_APP+79,0,0);}else if(sscanf(cmd,"menuload %d",&a)==1){menuTestDelay=CLAMP(a,0,250);menuTestFrames=0;menuTestPendingOK=1;}else if(!strncmp(cmd,"scalebossactivate",17))gameScaleBossActivate();else if(!strncmp(cmd,"scalebossreport",15))gameScaleBossReport();else if(!strncmp(cmd,"scalemovementchecks",19))gameScaleMovementChecks();else if(!strncmp(cmd,"display24pitfixture",19))display24PitFixture();else if(!strncmp(cmd,"display24pitreport",18))display24PitReport();else if(!strncmp(cmd,"display24checks",15))display24Checks();else if(!strncmp(cmd,"display24uichecks",17)){desktopFloorSelfTest=1;showDesktopFloors();}else if(!strncmp(cmd,"variants22checks",16))variants22Checks();else if(!strncmp(cmd,"features21checks",16))features21Checks();else if(!strncmp(cmd,"corrections20checks",19))corrections20Checks();else if(!strncmp(cmd,"background20checks",18))background20Checks();else if(!strncmp(cmd,"layout20audit",13))layout20Audit();else if(!strncmp(cmd,"scalechecks",11))gameScaleChecks();else if(!strncmp(cmd,"scaleuichecks",13))gameScaleUIChecks();else if(!strncmp(cmd,"menu17checks",12))menuTileClearChecks();else if(lifecycleTestCommand(cmd)){}else if(backgroundTestCommand(cmd)){}else if(sscanf(cmd,"menuselect %d",&a)==1){POINT pt={0,0};settingsCommand(a,pt);}else if(chaosTestCommand(cmd)){}else if(bossTestCommand(cmd)){}else if(!strncmp(cmd,"bossremove",10))removeBosses();else if(!strncmp(cmd,"bossspawn",9))spawnSilverBoss();else if(!strncmp(cmd,"bossreport",10))bossReport();else if(sscanf(cmd,"bossstate %d",&a)==1&&bossSlot>=0){EntitySilverSonic*b=RSDK_GET_ENTITY(bossSlot,SilverSonic);if(b->classID==SilverSonic->classID){b->timer=0;b->state=a==0?SilverSonic_State_Roll:a==1?SilverSonic_State_Boost_Ground:a==2?SilverSonic_State_RollRebound:a==4?SilverSonic_State_RollJump:SilverSonic_State_FinishedAttack;b->groundVel=b->velocity.x=fixed(8);b->velocity.y=a==4?-0x68000:0;b->onGround=a!=2&&a!=4;RSDK.SetSpriteAnimation(SilverSonic->aniFrames,a<3?SSONIC_ANI_JUMP:SSONIC_ANI_IDLE,&b->animator,true,0);}}else if((!strncmp(cmd,"opponentfly",11)&&hostileCPU)||!strncmp(cmd,"flightfixture",13)){if(!strncmp(cmd,"flightfixture",13)){resetPlayer();respawnTimer=gameOver=0;EntityPlayer*p=player();p->position=(Vector2){fixed(worldW/2),fixed(worldH-20)};p->onGround=true;p->state=Player_State_Ground;spawnOpponent(1,worldW/2-140,worldH-40);}EntityPlayer*b=opponentPlayer();Entity*save=SceneInfo->entity;SceneInfo->entity=(Entity*)b;b->superState=SUPERSTATE_SUPER;b->isTransforming=false;b->nextGroundState=b->nextAirState=StateMachine_None;Player_UpdatePhysicsState(b);b->state=Player_State_Air;b->jumpAbilityState=1;b->jumpPress=true;b->onGround=false;b->position=(Vector2){player()->position.x-fixed(140),player()->position.y-fixed(20)};b->velocity=(Vector2){fixed(4),0};opponent.charge=opponent.dropActive=0;ERZStart_Player_StartSuperFly();opponent.flightAimFrames=0;SceneInfo->entity=save;}else if(!strncmp(cmd,"bossgrab",8)&&bossSlot>=0){Entity*e=RSDK_GET_ENTITY_GEN(bossSlot);grabItemAt(e->position.x>>16,e->position.y>>16);}else if(!strncmp(cmd,"bossdefeat",10)&&bossSlot>=0){EntitySilverSonic*b=RSDK_GET_ENTITY(bossSlot,SilverSonic);Entity*save=SceneInfo->entity;SceneInfo->entity=(Entity*)b;EntityPlayer*p=player();p->position=b->position;p->velocity.y=fixed(2);p->state=Player_State_Air;p->onGround=false;p->blinkTimer=0;RSDK.SetSpriteAnimation(p->aniFrames,ANI_JUMP,&p->animator,true,0);SilverSonic_CheckPlayerCollisions_Badnik();SceneInfo->entity=save;}else if(sscanf(cmd,"editorplace %d %d %d %d",&a,&v,&b,&d)==4)editorPlace(a,v,b,d);
             else if(sscanf(cmd,"editoract %d",&a)==1)editorChangeAct(a);else if(!strncmp(cmd,"editorall",9)){for(int n=0;n<editorActCount();n++)editorChangeAct(n);editorChangeAct(0);}else if(sscanf(cmd,"deleteat %d %d",&a,&b)==2)editorDeleteAt(a,b);
-            else if(sscanf(cmd,"editorselect %d %d",&a,&v)==2){editorCategory=CLAMP(a,0,7);editorVariant=editorVariants()?v%editorVariants():0;}
-            else if(!strncmp(cmd,"editorclear",11))editorClearAll();else if(!strncmp(cmd,"editorsave",10))editorFile(0);else if(!strncmp(cmd,"editorload",10))editorFile(1);else if(!strncmp(cmd,"editorundo",10))editorUndoLast();else if(!strncmp(cmd,"editortoggle",12))editorToggle();
+            else if(sscanf(cmd,"editorselect %d %d",&a,&v)==2){editorCategory=CLAMP(a,0,8);editorVariant=editorVariants()?v%editorVariants():0;}
+            else if(sscanf(cmd,"animatedstress %d",&a)==1){int(*fixture)(int)=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_EditorAnimatedStress");char line[100];snprintf(line,sizeof(line),"ANIMATED STRESS layers=%d tiles=%d",a,fixture?fixture(a):0);logLine(line);}else if(sscanf(cmd,"renderstress %d %d",&a,&b)==2){clearItems();stopRandomSpawns(-1);spawnStressSilent=1;player()->rings=999999;player()->blinkTimer=60000;for(int n=0;n<CLAMP(a,0,2000);n++){int i=b?n%DebugMode->itemCount:1;if(DebugMode->classIDs[i]==Player->classID)i=1;spawnVariant(i,n%MAX(1,randomVariantCount(i)),32+n*67%MAX(1,worldW-64),64+n*37%MAX(1,worldH-128));}logLine("RENDER STRESS ready=1");}else if(!strncmp(cmd,"spriteprofile",13)){char line[260];snprintf(line,sizeof(line),"SPRITE PROFILE calls=%d boundsMs=%.3f palettesMs=%.3f rasterMs=%.3f restoreMs=%.3f",spriteProfileCalls,spriteProfileMs[0],spriteProfileMs[1],spriteProfileMs[2],spriteProfileMs[3]);logLine(line);snprintf(line,sizeof(line),"SPRITE NATIVE calls=%d ms=%.3f",spriteProfileNativeCalls,spriteProfileNativeMs);logLine(line);for(int n=0;n<DebugMode->itemCount;n++){int cls=DebugMode->classIDs[n];if(cls>=0&&cls<256&&spriteProfileClassMs[cls]>0){snprintf(line,sizeof(line),"SPRITE TYPE name=%s class=%d ms=%.3f",itemName(n),cls,spriteProfileClassMs[cls]);logLine(line);}}}else if(!strncmp(cmd,"reportstart",11)){if(!performanceReportActive)performanceReportToggle();}else if(!strncmp(cmd,"reportstop",10))performanceReportStop();else if(!strncmp(cmd,"bossperfact",11)){if(!nativeBossParentActive()){if(boss.kind==12&&!boss.phase)gunnerActivate();else if(boss.kind==22&&!boss.phase)diveActivate();else if(boss.kind==29&&!boss.phase)laundroActivate();}}else if(!strncmp(cmd,"menuclockchecks",15))menuClockChecks();else if(!strncmp(cmd,"spawnprofilechecks",18))spawnProfileBatchChecks();else if(!strncmp(cmd,"opaquechecks",12)){int(*check)(void)=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_TestOpaqueComposite");char line[80];snprintf(line,sizeof(line),"OPAQUE COMPOSITE GAME passed=%d",check&&check());logLine(line);}else if(!strncmp(cmd,"rendercachechecks",17)){int(*check)(void)=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_EditorRenderCacheChecks");char line[80];snprintf(line,sizeof(line),"RENDER CACHE GAME passed=%d",check&&check());logLine(line);}else if(!strncmp(cmd,"editorprofile",13)){double data[12]={0};void(*profile)(double*,int)=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_EditorProfile");if(profile)profile(data,0);char line[420];snprintf(line,sizeof(line),"EDITOR PROFILE moveCalls=%.0f moveTotalMs=%.3f moveMaxMs=%.3f renderCalls=%.0f renderTotalMs=%.3f renderMaxMs=%.3f animationCalls=%.0f animationTotalMs=%.3f animationMaxMs=%.3f terrainCalls=%d terrainTotalMs=%.3f terrainMaxMs=%.3f",data[0],data[1],data[2],data[3],data[4],data[5],data[6],data[7],data[8],profileTerrainCalls,profileTerrainMs,profileTerrainMax);logLine(line);}else if(!strncmp(cmd,"profilereset",12)){void(*profile)(double*,int)=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_EditorProfile");if(profile)profile(NULL,1);memset(spriteProfileMs,0,sizeof(spriteProfileMs));spriteProfileCalls=spriteProfileNativeCalls=0;spriteProfileNativeMs=0;memset(spriteProfileClassMs,0,sizeof(spriteProfileClassMs));profileBossDrawMs=0;profileTerrainMs=profileTerrainMax=0;profileTerrainCalls=0;}else if(!strncmp(cmd,"editorclear",11))editorClearAll();else if(!strncmp(cmd,"editorsave",10))editorFile(0);else if(!strncmp(cmd,"editorload",10))editorFile(1);else if(!strncmp(cmd,"editorundo",10))editorUndoLast();else if(!strncmp(cmd,"editortoggle",12))editorToggle();
             else if(sscanf(cmd,"spawnvariant %d %d %d %d",&a,&v,&b,&d)==4)spawnVariant(a,v,b,d);
             else if(!strncmp(cmd,"debugpreview ",13)){char name[40];if(sscanf(cmd,"debugpreview %39s %d %d %d",name,&v,&a,&b)==4)debugPreviewFixture(name,v,a,b);}
-            else if(!strncmp(cmd,"previewname ",12)){char name[40];if(sscanf(cmd,"previewname %39s %d",name,&v)==2){int id=RSDK.FindObject(name);if(!DebugMode->debugActive)toggleDebug();for(int n=0;n<DebugMode->itemCount;n++)if(DebugMode->classIDs[n]==id){DebugMode->itemID=n;DebugMode->itemType=v;break;}}}
+            else if(!strncmp(cmd,"previewname ",12)){char name[40];if(sscanf(cmd,"previewname %39s %d",name,&v)==2){int id=RSDK.FindObject(name);if(!DebugMode->debugActive)toggleDebug();debugObserve();debugCategory=4;for(int n=0;n<DebugMode->itemCount;n++)if(DebugMode->classIDs[n]==id){DebugMode->itemID=n;DebugMode->itemType=v;break;}}}
             else if(!strncmp(cmd,"spawnname ",10)){char name[40];if(sscanf(cmd,"spawnname %39s %d %d %d",name,&v,&b,&d)==4){int id=RSDK.FindObject(name);for(int n=0;n<DebugMode->itemCount;n++)if(DebugMode->classIDs[n]==id){spawnVariant(n,v,b,d);break;}}}
             else if(!strncmp(cmd,"moveobject ",11)){char name[40];if(sscanf(cmd,"moveobject %39s %d %d",name,&b,&d)==3){int id=RSDK.FindObject(name);for(int slot=RESERVE_ENTITY_COUNT;slot<ENTITY_COUNT;slot++){Entity*e=RSDK_GET_ENTITY_GEN(slot);if(e->classID==id){translateItem(e,fixed(b)-e->position.x,fixed(d)-e->position.y);break;}}}}
             else if(sscanf(cmd,"taskbar %d",&a)==1){testTaskbar=a>=0;testSurfaceEnabled=a>=0;testSurface=(RECT){0,a,worldW,worldH};}
@@ -2051,7 +2210,7 @@ void Desktop_Tick(void)
                 RSDK.SetSpriteAnimation(p->aniFrames,ANI_GLIDE,&p->animator,true,0);testGlide=60;
             }
             else if(!strncmp(cmd,"spindash",8))testCharge=12;
-            else if(sscanf(cmd,"woodrowfadefixture %d",&a)==1)woodrowFadeFixture(a);else if(sscanf(cmd,"woodrowrecord %d",&a)==1)woodrowRecordFixture(a);else if(!strncmp(cmd,"woodrowbombchecks",17))woodrowBombDamageChecks();else if(!strncmp(cmd,"woodrowreadyfixture",19))woodrowReadyFixture();else if(!strncmp(cmd,"woodrowfixture",14))woodrowBombFixture();else if(!strncmp(cmd,"woodrowreport",13))woodrowBombReport();else if(sscanf(cmd,"specialterrainfixture %d %d",&a,&b)==2)editorSpecialFixture(a,b);else if(!strncmp(cmd,"menulayeringchecks",18))presentationMenuChecks();else if(!strncmp(cmd,"layeringchecks",14))presentationOrderChecks();else if(!strncmp(cmd,"specialterrainchecks",20))editorSpecialChecks();else if(!strncmp(cmd,"allcategorychecks",17))editorAllChecks();else if(!strncmp(cmd,"editoroverlapfiles",18))editorOverlapFileChecks();else if(!strncmp(cmd,"editoroverlapchecks",19)){int(*check)(void)=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_EditorOverlapChecks");char line[80];int ok=check?check():0;int(*flags)(void)=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_EditorOverlapCheckFlags");uint32(*pixels)(void)=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_EditorOverlapCheckPixels");snprintf(line,sizeof(line),"EDITOR OVERLAP passed=%d flags=%d pixels=%08x",ok,flags?flags():0,pixels?pixels():0);logLine(line);uint32(*screen)(void)=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_EditorOverlapScreen");snprintf(line,sizeof(line),"EDITOR OVERLAP screen=%08x",screen?screen():0);logLine(line);}else if(!strncmp(cmd,"taskbaritemchecks",17))taskbarItemChecks();else if(!strncmp(cmd,"dragchecks",10))dragRegressionChecks();else if(!strncmp(cmd,"enemymotionchecks",17))enemyMotionChecks();else if(!strncmp(cmd,"dragspringchecks",16))draggedSpringLaunchChecks();else if(sscanf(cmd,"monitorfixture %d",&a)==1)monitorVisibilityFixture(a);else if(!strncmp(cmd,"monitorreport",13))monitorVisibilityReport();else if(!strncmp(cmd,"opponentdeathchecks",19))opponentDeathOptionChecks();else if(!strncmp(cmd,"stopspawns",10))stopRandomSpawns(-1);else if(sscanf(cmd,"spawndense %d %d",&a,&b)==2)spawnDensityFixture(a,b);else if(!strncmp(cmd,"spawncapcheck",13))spawnCapChecks();else if(!strncmp(cmd,"poolprobe",9))spawnPoolProbe();else if(!strncmp(cmd,"spawnpersist",12))spawnPersistenceChecks();else if(!strncmp(cmd,"spawnchecks",11))spawnFeatureChecks();else if(!strncmp(cmd,"captioninfo",11)){char label[240],line[300];debugItemLabel(DebugMode->itemID,DebugMode->itemType,label,sizeof(label));snprintf(line,sizeof(line),"DEBUG CAPTION %s",label);logLine(line);}else if(sscanf(cmd,"spawnconfig %d %d %d %d",&a,&b,&d,&v)==4){SpawnDialog request={0};request.mode=CLAMP(a,0,2);request.count=CLAMP(b,1,RANDOM_BATCH_LIMIT);request.seconds=MAX(0.1,d/1000.0);request.repeat=v;request.rows=request.mode==0?DebugMode->itemCount:request.mode==1?ITEMBOX_COUNT:1;spawnDialogSubmit(&request,0);applySpawnRequests();}else if(sscanf(cmd,"spawnbatch %d %d",&a,&b)==2)randomPending[CLAMP(a,0,2)]=CLAMP(b,0,RANDOM_BATCH_LIMIT);else if(sscanf(cmd,"spawnexclude %d %d",&a,&b)==2){if(a>=0&&a<DebugMode->itemCount)randomExcluded[a]=b!=0;}else if(sscanf(cmd,"spawnuicheck %d",&a)==1){spawnDialogSelfTest=1;showSpawnDialog(CLAMP(a,0,2));}else if(sscanf(cmd,"spawndialog %d",&a)==1)showSpawnDialog(CLAMP(a,0,2));else if(!strncmp(cmd,"spawnwindowstatus",17)){char line[120];snprintf(line,sizeof(line),"SPAWN WINDOW mode=%d open=%d queued=%d",spawnDialogMode,IsWindow(spawnDialogWindow),spawnDialogNextMode);logLine(line);}else if(!strncmp(cmd,"spawnstatus",11)){char line[240];snprintf(line,sizeof(line),"SPAWN STATUS items=%.3f/%d/%d monitors=%.3f/%d/%d rings=%.3f/%d/%d",randomSpawnSeconds,randomBatchCount[0],randomPending[0],randomMonitorSeconds,randomBatchCount[1],randomPending[1],randomRingSeconds,randomBatchCount[2],randomPending[2]);logLine(line);}else if(!strncmp(cmd,"previewinfo",11)){char line[160];snprintf(line,sizeof(line),"PREVIEW item=%d variant=%d frames=%d animation=%d count=%d",DebugMode->itemID,DebugMode->itemType,DebugMode->animator.frameID,DebugMode->animator.animationID,DebugMode->animator.frameCount);logLine(line);}else if(!strncmp(cmd,"capture",7))testStage=0;
+            else if(sscanf(cmd,"woodrowfadefixture %d",&a)==1)woodrowFadeFixture(a);else if(sscanf(cmd,"woodrowrecord %d",&a)==1)woodrowRecordFixture(a);else if(!strncmp(cmd,"woodrowbombchecks",17))woodrowBombDamageChecks();else if(!strncmp(cmd,"woodrowreadyfixture",19))woodrowReadyFixture();else if(!strncmp(cmd,"woodrowfixture",14))woodrowBombFixture();else if(!strncmp(cmd,"woodrowreport",13))woodrowBombReport();else if(sscanf(cmd,"specialterrainfixture %d %d",&a,&b)==2)editorSpecialFixture(a,b);else if(!strncmp(cmd,"wateraudit",10))builderWaterAudit();else if(!strncmp(cmd,"cpzsyringecolorchecks",21))cpzSyringeColorChecks();else if(!strncmp(cmd,"cpzbluechecks",13))cpzBlueChemicalChecks();else if(!strncmp(cmd,"cpzfixfixture",13))cpzFixesFixture();else if(sscanf(cmd,"categoryfixture %d",&a)==1)debugCategoryFixture(a);else if(sscanf(cmd,"chemicalballpicture %d %d",&a,&b)==2)chemicalBallPicture(a,b);else if(!strncmp(cmd,"springboardfloorfixture",22))springboardFloorFixture();else if(!strncmp(cmd,"springboardoriginaudit",22))springboardOriginAudit();else if(!strncmp(cmd,"facingpicture",13))debugFacingPicture();else if(!strncmp(cmd,"facingchecks",12))debugFacingChecks();else if(!strncmp(cmd,"chemicaloriginchecks",20))chemicalOriginChecks();else if(!strncmp(cmd,"chemicalmaskchecks",18))chemicalMaskChecks();else if(!strncmp(cmd,"chemicalballchecks",18))chemicalBallChecks();else if(sscanf(cmd,"chemicalballfixture %d",&a)==1)chemicalBallFixture(a);else if(!strncmp(cmd,"retiredtubechecks",17))retiredTubeChecks();else if(!strncmp(cmd,"legacycontrolchecks",19))debugLegacyControlChecks();else if(!strncmp(cmd,"placementkeychecks",18))debugPlacementKeyChecks();else if(!strncmp(cmd,"categorychecks",14))debugCategoryChecks();else if(!strncmp(cmd,"cpzspringboardchecks",20))cpzSpringboardChecks();else if(!strncmp(cmd,"cpzlinkchecks",13))cpzAdvancedLinkChecks();else if(sscanf(cmd,"terrainpicture %d %d %d",&a,&b,&d)==3)nativeTerrainPicture(a,b,d);else if(!strncmp(cmd,"terrainstress",13)){int(*fixture)(void)=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_EditorTerrainStress");clearItems();editorClearAll();resetPlayer();if(fixture)fixture();cpzAdvancedTick();player()->position=(Vector2){fixed(40),fixed(40)};player()->state=Player_State_Static;char line[100];snprintf(line,sizeof(line),"TERRAIN STRESS nativeControllers=%d",cpzAdvancedCount);logLine(line);}else if(!strncmp(cmd,"zoneinventory",13)){int(*audit)(int)=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_EditorZoneInventory");if(audit)for(int act=0;act<4;act++)audit(act);logLine("ZONE INVENTORY ready=1");}else if(sscanf(cmd,"greenhillpicture %d",&a)==1)greenHillPicture(a);else if(!strncmp(cmd,"greenhillchecks",15)){greenHillChecks();greenHillLogChecks();}else if(!strncmp(cmd,"nativeterrainchecks",19))nativeTerrainChecks();else if(!strncmp(cmd,"cpzadvancedchecks",17))cpzAdvancedChecks();else if(sscanf(cmd,"cpzadvancedfixture %d",&a)==1)cpzAdvancedFixture(a);else if(!strncmp(cmd,"cpzreactionchecks",17))cpzReactionChecks();else if(!strncmp(cmd,"cpzpresetchecks",15))cpzPresetChecks();else if(sscanf(cmd,"cpzpresetfixture %d",&a)==1)cpzPresetFixture(a);else if(!strncmp(cmd,"cpzsceneaudit",13))desktopCPZSceneAudit();else if(!strncmp(cmd,"scriptedpartychecks",19))desktopScriptedPartyChecks();else if(!strncmp(cmd,"slimeeditorchecks",17))desktopSlimeEditorChecks();else if(!strncmp(cmd,"dnarisefixture",14))desktopDNARiseFixture();else if(!strncmp(cmd,"cpzobjectchecks",15))desktopCPZChecks();else if(!strncmp(cmd,"cpzobjectfixture",16))desktopCPZFixture();else if(!strncmp(cmd,"signpostchecks",14))desktopSignChecks();else if(!strncmp(cmd,"signpostfixture",15))desktopSignFixture();else if(!strncmp(cmd,"pooltilefixture",15))builderPoolTileFixture();else if(!strncmp(cmd,"waterterrainpalettechecks",25))builderWaterTerrainPaletteChecks();else if(!strncmp(cmd,"waterartworkchecks",18))builderWaterArtworkChecks();else if(!strncmp(cmd,"actsurfacechecks",16))builderActSurfaceChecks();else if(!strncmp(cmd,"waterdeletechecks",17))builderWaterDeleteChecks();else if(!strncmp(cmd,"waterinteractionchecks",22))builderWaterInteractionChecks();else if(!strncmp(cmd,"simplewaterchecks",17))builderSimpleWaterChecks();else if(!strncmp(cmd,"watercolorchecks",16))builderWaterCharacterChecks();else if(!strncmp(cmd,"waterreport",11))builderWaterRuntimeReport();else if(sscanf(cmd,"waterfixture %d",&a)==1)builderWaterPerformanceFixture(a);else if(!strncmp(cmd,"tileanimationchecks",19))builderAnimationTileChecks();else if(!strncmp(cmd,"waterrenderchecks",17))builderWaterRenderChecks();else if(!strncmp(cmd,"watereffectchecks",17))builderWaterEffectChecks();else if(!strncmp(cmd,"watereditorchecks",17))builderWaterEditorChecks();else if(!strncmp(cmd,"waterchecks",11))builderWaterChecks();else if(!strncmp(cmd,"scenerychecks",13))editorSceneryChecks();else if(!strncmp(cmd,"menulayeringchecks",18))presentationMenuChecks();else if(!strncmp(cmd,"layeringchecks",14))presentationOrderChecks();else if(!strncmp(cmd,"specialterrainchecks",20))editorSpecialChecks();else if(!strncmp(cmd,"allcategorychecks",17))editorAllChecks();else if(!strncmp(cmd,"editoroverlapfiles",18))editorOverlapFileChecks();else if(!strncmp(cmd,"editoroverlapchecks",19)){int(*check)(void)=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_EditorOverlapChecks");char line[80];int ok=check?check():0;int(*flags)(void)=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_EditorOverlapCheckFlags");uint32(*pixels)(void)=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_EditorOverlapCheckPixels");snprintf(line,sizeof(line),"EDITOR OVERLAP passed=%d flags=%d pixels=%08x",ok,flags?flags():0,pixels?pixels():0);logLine(line);uint32(*screen)(void)=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_EditorOverlapScreen");snprintf(line,sizeof(line),"EDITOR OVERLAP screen=%08x",screen?screen():0);logLine(line);}else if(!strncmp(cmd,"taskbaritemchecks",17))taskbarItemChecks();else if(!strncmp(cmd,"dragchecks",10))dragRegressionChecks();else if(!strncmp(cmd,"enemymotionchecks",17))enemyMotionChecks();else if(!strncmp(cmd,"dragspringchecks",16))draggedSpringLaunchChecks();else if(sscanf(cmd,"monitorfixture %d",&a)==1)monitorVisibilityFixture(a);else if(!strncmp(cmd,"monitorreport",13))monitorVisibilityReport();else if(!strncmp(cmd,"opponentdeathchecks",19))opponentDeathOptionChecks();else if(!strncmp(cmd,"stopspawns",10))stopRandomSpawns(-1);else if(sscanf(cmd,"spawndense %d %d",&a,&b)==2)spawnDensityFixture(a,b);else if(!strncmp(cmd,"spawncapcheck",13))spawnCapChecks();else if(!strncmp(cmd,"poolprobe",9))spawnPoolProbe();else if(!strncmp(cmd,"spawnpersist",12))spawnPersistenceChecks();else if(!strncmp(cmd,"spawnchecks",11))spawnFeatureChecks();else if(!strncmp(cmd,"captioninfo",11)){char label[240],line[300];debugItemLabel(DebugMode->itemID,DebugMode->itemType,label,sizeof(label));snprintf(line,sizeof(line),"DEBUG CAPTION %s",label);logLine(line);}else if(sscanf(cmd,"spawnconfig %d %d %d %d",&a,&b,&d,&v)==4){SpawnDialog request={0};request.mode=CLAMP(a,0,2);request.count=CLAMP(b,1,RANDOM_BATCH_LIMIT);request.seconds=MAX(0.1,d/1000.0);request.repeat=v;request.rows=request.mode==0?DebugMode->itemCount:request.mode==1?ITEMBOX_COUNT:1;spawnDialogSubmit(&request,0);applySpawnRequests();}else if(sscanf(cmd,"spawnbatch %d %d",&a,&b)==2)randomPending[CLAMP(a,0,2)]=CLAMP(b,0,RANDOM_BATCH_LIMIT);else if(sscanf(cmd,"spawnexclude %d %d",&a,&b)==2){if(a>=0&&a<DebugMode->itemCount)randomExcluded[a]=b!=0;}else if(sscanf(cmd,"spawnuicheck %d",&a)==1){spawnDialogSelfTest=1;showSpawnDialog(CLAMP(a,0,2));}else if(sscanf(cmd,"spawndialog %d",&a)==1)showSpawnDialog(CLAMP(a,0,2));else if(!strncmp(cmd,"spawnwindowstatus",17)){char line[120];snprintf(line,sizeof(line),"SPAWN WINDOW mode=%d open=%d queued=%d",spawnDialogMode,IsWindow(spawnDialogWindow),spawnDialogNextMode);logLine(line);}else if(!strncmp(cmd,"spawnstatus",11)){char line[240];snprintf(line,sizeof(line),"SPAWN STATUS items=%.3f/%d/%d monitors=%.3f/%d/%d rings=%.3f/%d/%d",randomSpawnSeconds,randomBatchCount[0],randomPending[0],randomMonitorSeconds,randomBatchCount[1],randomPending[1],randomRingSeconds,randomBatchCount[2],randomPending[2]);logLine(line);}else if(!strncmp(cmd,"previewinfo",11)){char line[160];snprintf(line,sizeof(line),"PREVIEW item=%d variant=%d frames=%d animation=%d count=%d",DebugMode->itemID,DebugMode->itemType,DebugMode->animator.frameID,DebugMode->animator.animationID,DebugMode->animator.frameCount);logLine(line);}else if(!strncmp(cmd,"capture",7))testStage=0;
             else if(!strncmp(cmd,"reset",5))resetPlayer();
             else if(!strncmp(cmd,"die",3))beginDeath();
             else if(sscanf(cmd,"sound %d",&a)==1)setSound(a);
@@ -2112,37 +2271,39 @@ void Desktop_Tick(void)
         if(lifecycleMode==2){
             surfaceCount=0;if(windowCollision)EnumWindows(enumWindows,0);
             if(editorWorld)editorWorld(worldW,wrapScreen);
-            desktopObjectFeatures();randomGroundSpawnsTick();bossTick();rivalTick();opponentRespawnTick();
-            player()->active=ACTIVE_NEVER;player()->visible=false;player()->interaction=false;
+            desktopObjectFeatures();randomGroundSpawnsTick();builderWaterTick();cpzAdvancedTick();bossTick();rivalTick();opponentRespawnTick();
+            player()->visible=false;
         }
         return;
     }
     memset(&AnalogStickInfoL[CONT_P1],0,sizeof(RSDKAnalogState));
-    surfaceCount=0;if(windowCollision){EnumWindows(enumWindows,0);if(!testMode)desktopSelectionSurface();}
+    displayApplyFloorRequests();surfaceCount=0;if(windowCollision){EnumWindows(enumWindows,0);if(!testMode)desktopSelectionSurface();}
     if(testMode && testSurfaceEnabled){Surface*s=&surfaces[surfaceCount++];memset(s,0,sizeof(*s));s->l=testSurface.left;s->rgt=testSurface.right;s->t=testSurface.top;s->b=testSurface.bottom;s->taskbar=testTaskbar;}
+    if(displayInitialSpawn){displayInitialSpawn=0;builderVisibleRespawn(player());}
     if(editorWorld)editorWorld(worldW,wrapScreen);
-    desktopObjectFeatures();randomGroundSpawnsTick();
+    desktopObjectFeatures();randomGroundSpawnsTick();builderWaterTick();cpzAdvancedTick();
     if(DebugMode->debugActive&&!editorMode&&!c->keyA.down&&!desktopSpawnAllowed()){c->keyC.press=c->keyY.press=false;}
     bossTick();stabilityCheck("boss tick");rivalTick();opponentRespawnTick();
-    if(editorWindows){int rects[256][4],count=0,floor=worldH;for(int n=0;n<surfaceCount;n++){Surface*w=&surfaces[n];if(w->taskbar){floor=MIN(floor,w->t);continue;}if(count<256){rects[count][0]=w->l;rects[count][1]=w->t;rects[count][2]=w->rgt;rects[count++][3]=w->b;}}editorWindows(&rects[0][0],count,floor,snapRamps&&!terrainDragging);}
+    if(editorWindows){int rects[256][4],count=0,floor=displayDesktopFloorAt(worldW/2,0,worldH,NULL,NULL);if(floor<0)floor=-100000;for(int n=0;n<surfaceCount;n++){Surface*w=&surfaces[n];if(w->taskbar){floor=MIN(floor,w->t);continue;}if(count<256){rects[count][0]=w->l;rects[count][1]=w->t;rects[count][2]=w->rgt;rects[count++][3]=w->b;}}editorWindows(&rects[0][0],count,floor,snapRamps&&!terrainDragging);}
     EntityPlayer *p=player();if(DebugMode->debugActive){p->position.x=CLAMP(p->position.x,0,fixed(worldW-1));p->position.y=CLAMP(p->position.y,0,fixed(worldH-1));}p->camera=NULL;SceneInfo->timeEnabled=false;ScreenInfo->position.x=ScreenInfo->position.y=0;
     if(p->superState==SUPERSTATE_FADEIN || p->superState==SUPERSTATE_SUPER)superMusicActive=1;
     else if(superMusicActive)restoreDesktopMusic();
     if(testMode&&testDeathStress&&!respawnTimer&&!rivalWaiting&&!gameOver){p->rings=0;p->deathType=PLAYER_DEATH_DIE_USESFX;if(testDeathStress&1)Desktop_OpponentLate(p);else beginDeath();testDeathStress--;testDeathStressDone++;if(testDeathStressDone%15==0){char m[140];snprintf(m,sizeof(m),"DEATHSTRESS54 completed=%d remaining=%d engine=%d frames=%d",testDeathStressDone,testDeathStress,SceneInfo->state,frames-testDeathStressStart);logLine(m);}}
     if(p->deathType || p->state==Player_State_Death || p->state==Player_State_Drown)beginDeath();
     if(respawnTimer){
-        p->position.y+=p->velocity.y;p->velocity.y+=0x5800;
+        desktopDeathMotion(p);
+        if(respawnTimer==1&&p->position.y<fixed(worldH+64))respawnTimer=2;
         if(--respawnTimer==0){
             if(!infiniteLives && p->lives==0){gameOver=1;p->visible=false;lifecycleBeginGameOver();}
             else{
-                resetPlayer();int floorY=wy(mainMonitor.bottom),spawnX=wx(mainMonitor.left+48);
+                resetPlayer();int floorY=wy(mainMonitor.bottom),spawnX=wx(mainMonitor.left+48);int hasFloor=displayDesktopFloorAt(spawnX,floorY-2,floorY+2,NULL,NULL)>=0;
                 for(int i=0;i<surfaceCount;i++){Surface*s=&surfaces[i];if(s->taskbar && spawnX>=s->l && spawnX<s->rgt && s->t<floorY && s->b>=floorY-4)floorY=s->t;}
-                Hitbox*box=Player_GetHitbox(p);p->position.x=fixed(spawnX);p->position.y=fixed(floorY-(box?box->bottom:20));
-                p->onGround=true;p->state=Player_State_Ground;supportY=floorY;supportLeft=wx(mainMonitor.left);supportRight=wx(mainMonitor.right);
+                Hitbox*box=Player_GetHitbox(p);if(hasFloor){p->position.x=fixed(spawnX);p->position.y=fixed(floorY-(box?box->bottom:20));p->onGround=true;p->state=Player_State_Ground;supportY=floorY;supportLeft=wx(mainMonitor.left);supportRight=wx(mainMonitor.right);}
                 p->blinkTimer=120;p->rings=0;p->ringExtraLife=100;Player_UpdatePhysicsState(p);checkpointRespawn(p);resetBuddy();
             }
         }
     }
+    if(testMode)death26Observe();
     if(boss.kind!=21&&boss.kind!=22 && p->classID==Player->classID && c->keyX.press){toggleDebug();c->keyX.press=false;}
     if(p->classID==DebugMode->classID){p->position.x=CLAMP(p->position.x,0,fixed(worldW-1));p->position.y=CLAMP(p->position.y,0,fixed(worldH-1));}
     if(autoRunMode&&boss.kind!=21&&boss.kind!=22&&!menuOpen&&!DebugMode->debugActive&&!dragging&&!respawnTimer&&!gameOver&&!c->keyLeft.down&&!c->keyRight.down){int left=autoRunMode==3||(autoRunMode==1&&player()->direction==FLIP_X);c->keyLeft.down=left;c->keyRight.down=!left;}
@@ -2194,9 +2355,9 @@ static void desktopCarryBefore(EntityPlayer*p){
 static int desktopBeforePlayerImpl(EntityPlayer *p)
 {
     if(!ready)return 0;
-    
+    if(!boss.kind&&!nativeBossParentActive()&&!lifecycleMode&&!DebugMode->debugActive&&!editorMode&&!dragging&&p->classID==Player->classID&&p->position.y>fixed(displayLowestEdge(p->position.x>>16)+64))p->deathType=PLAYER_DEATH_DIE_USESFX;
     if(p->characterID==ID_SONIC&&(!Desktop_IsOpponent(p)||Desktop_IsControlled(p)))p->statePeelout=peelout?Player_Action_Peelout:StateMachine_None;
-    if(lifecycleMode==1||lifecycleMode==3||(lifecycleMode==2&&p==player())){p->visible=false;return 1;}
+    if(lifecycleMode==1||lifecycleMode==3||(lifecycleMode==2&&lifecycleExitOwnsPlayer(p))){p->visible=false;return 1;}
     if(bossVictoryBefore(p))return 1;
     if(puyoPlayerBefore(p))return 1;
     if(nativeBossParentBefore(p))return 1;
@@ -2221,8 +2382,8 @@ static int desktopBeforePlayerImpl(EntityPlayer *p)
     if(gunnerPlayerBefore(p))return 1;
     if(dragging && p==grabbedPlayer()){RSDK.SetSpriteAnimation(p->aniFrames,ANI_DIE,&p->animator,false,0);return 1;}
     if(p->sidekick){
-        if(buddyManual){
-            if(p->deathType||buddyDying){if(!buddyDying){buddyDying=1;p->deathType=0;p->rings=0;p->superState=SUPERSTATE_NONE;p->isTransforming=false;p->interaction=false;p->velocity=(Vector2){0,-fixed(6)};p->state=Player_State_Static;RSDK.SetSpriteAnimation(p->aniFrames,ANI_DIE,&p->animator,true,0);}p->position.y+=p->velocity.y;p->velocity.y+=0x3800;p->visible=true;if(++buddyDying>=120){buddyDying=0;resetBuddy();checkpointRespawn(p);p->rings=0;p->stateInput=Player_Input_P2_Player;}return 1;}
+        if(buddyManual||p->deathType||buddyDying||p->state==Player_State_Drown||p->state==Player_State_Death){
+            if(p->deathType||buddyDying||p->state==Player_State_Drown||p->state==Player_State_Death){if(!buddyDying){buddyDying=1;desktopDeathPresentation(p);}desktopDeathMotion(p);p->visible=true;if(++buddyDying>=120&&p->position.y>fixed(worldH+64)){buddyDying=0;resetBuddy();checkpointRespawn(p);p->rings=0;if(buddyManual)p->stateInput=Player_Input_P2_Player;}return 1;}
 
         }
         p->camera=NULL;p->collisionLayers=0;
@@ -2262,13 +2423,13 @@ static void playerMove(EntityPlayer *p,Hitbox *outer,Hitbox *inner)
     if(p->onGround){p->velocity.x=(p->groundVel*RSDK.Cos256(p->angle))>>8;p->velocity.y=(p->groundVel*RSDK.Sin256(p->angle))>>8;}
     int nativeTerrain=0;if(editorMove && boss.kind!=15 && !((boss.kind==19||boss.kind==20)&&boss.phase) && !climbing && !(standingWindow && p->onGround))nativeTerrain=editorMove(p,outer,inner);
     int nx=nativeTerrain?p->position.x:x+p->velocity.x,ny=nativeTerrain?p->position.y:y+p->velocity.y;
-    int floor=boss.kind==18&&boss.phase==2?BigSqueeze->boundsB-fixed(bottom):(boss.kind==19&&boss.phase?fixed(spiderFloor-bottom):boss.kind==20&&boss.phase?fixed(pistonFloor-bottom):fixed(worldH-bottom)),land=0,landL=0,landR=worldW;HWND landedWindow=NULL;RECT landedRect={0};
+    int desktopY=displayDesktopFloorAt(nx>>16,(y>>16)+bottom-2,(ny>>16)+bottom+1,NULL,NULL);int floor=boss.kind==18&&boss.phase==2?BigSqueeze->boundsB-fixed(bottom):(boss.kind==19&&boss.phase?fixed(spiderFloor-bottom):boss.kind==20&&boss.phase?fixed(pistonFloor-bottom):(boss.kind?fixed(worldH-bottom):desktopY>=0?fixed(desktopY-bottom):0x30000000)),land=0,landL=0,landR=worldW;HWND landedWindow=NULL;RECT landedRect={0};
     if(boss.kind==25&&boss.phase)floor=fixed(kingFloor-bottom);
     int landAngle=0;if(nativeTerrain && p->onGround){land=1;landAngle=p->angle;}int prevBottom=y+fixed(bottom),nextBottom=ny+fixed(bottom);
     if(p->velocity.y>=0){
-        if(ny>=floor){ny=floor;land=1;}
+        if(ny>=floor){ny=floor;land=1;if(!boss.kind)displayDesktopFloorAt(nx>>16,desktopY,desktopY,&landL,&landR);}
         for(int i=0;i<surfaceCount&&!((boss.kind==15||boss.kind==19||boss.kind==20)&&boss.phase);i++){
-            Surface *s=&surfaces[i];int t=fixed(MAX(s->t,bottom-top));
+            Surface *s=&surfaces[i];if(s->taskbar&&!displayTaskbarSolid(&s->r))continue;int t=fixed(MAX(s->t,bottom-top));
             if(s->taskbar && p->onGround && nx+fixed(right)>fixed(s->l) && nx+fixed(left)<fixed(s->rgt) &&
                nextBottom>=t && y+fixed(top)<fixed(s->b) && s->t>=0 && s->t<worldH){
                 int candidate=t-fixed(bottom);if(!land || candidate<ny){ny=candidate;land=1;landedWindow=s->h;landedRect=s->r;landL=s->l;landR=s->rgt;}
@@ -2280,7 +2441,7 @@ static void playerMove(EntityPlayer *p,Hitbox *outer,Hitbox *inner)
     }
     if(!((boss.kind==19||boss.kind==20)&&boss.phase) && !nativeTerrain && editorFloor && (p->onGround || p->velocity.y>=0)){int height,angle;int reach=p->onGround?MAX(16,abs(p->velocity.x>>16)+8):2;
         if(editorFloor(nx>>16,(prevBottom>>16)-reach,(nextBottom>>16)+reach,p->collisionPlane,&height,&angle)){int candidate=fixed(height-bottom);if(!land||candidate<ny){ny=candidate;land=1;landAngle=angle;landedWindow=NULL;landL=0;landR=worldW;}}}
-    if(boss.kind==12&&!boss.phase&&gunnerFloor&&p->velocity.y>=0){int height,angle,reach=p->onGround?8:2;if(gunnerFloor(nx>>16,nextBottom>>16,p->collisionPlane,&height,&angle)&&height>=(prevBottom>>16)-reach&&height<=(nextBottom>>16)+reach){int candidate=fixed(height-bottom);if(!land||candidate<ny){ny=candidate;land=1;landAngle=angle;landedWindow=NULL;landL=gunnerCenter-196;landR=gunnerCenter+60;}}}
+    if(gunnerSceneUsers&&!gunnerSceneRunning&&gunnerFloor&&p->velocity.y>=0){int height,angle,reach=p->onGround?8:2;if(gunnerFloor(nx>>16,nextBottom>>16,p->collisionPlane,&height,&angle)&&height>=(prevBottom>>16)-reach&&height<=(nextBottom>>16)+reach){int candidate=fixed(height-bottom);if(!land||candidate<ny){ny=candidate;land=1;landAngle=angle;landedWindow=NULL;landL=gunnerCenter-196;landR=gunnerCenter+60;}}}
     // Window sides and undersides form walls. Objects use Mania's own collision callbacks.
     for(int i=0;i<surfaceCount&&!((boss.kind==15||boss.kind==19||boss.kind==20)&&boss.phase);i++){
         Surface *s=&surfaces[i];int l=fixed(s->l),r=fixed(s->rgt),t=fixed(s->t),b=fixed(s->b);
@@ -2351,7 +2512,7 @@ static void desktopMoveImpl(EntityPlayer*p,Hitbox*outer,Hitbox*inner)
         p->tileCollisions=TILECOLLISION_NONE;p->angle=p->rotation=p->collisionMode=0;
         if(p->onGround)p->velocity.x=p->groundVel;
         p->position.x+=p->velocity.x;p->position.y+=p->velocity.y;
-        int floor=fixed(worldH-outer->bottom);
+        int h=displayDesktopFloorAt(p->position.x>>16,((p->position.y-p->velocity.y)>>16)+outer->bottom-2,(p->position.y>>16)+outer->bottom+1,NULL,NULL);int floor=boss.kind?fixed(worldH-outer->bottom):h>=0?fixed(h-outer->bottom):0x30000000;
         if(p->velocity.y>=0&&p->position.y>=floor){p->position.y=floor;p->velocity.y=0;if(!p->onGround)p->groundVel=p->velocity.x;p->onGround=true;if(p->nextGroundState){p->state=p->nextGroundState;p->nextGroundState=StateMachine_None;}}
         else p->onGround=false;
 if(wrapScreen&&!bossArenaLocked()){int span=fixed(worldW);while(p->position.x<0)p->position.x+=span;while(p->position.x>=span)p->position.x-=span;}metalWallBarrier(p,wallPreviousX);return;}
@@ -2386,8 +2547,8 @@ void Desktop_BallMove(EntityCheckerBall *ball)
         if(ball->velocity.y<0 && nx+rad>l && nx-rad<r && y-rad>=b && ny-rad<b){ny=b+rad;ball->velocity.y=0;}
     }
     if(editorFloor && ball->velocity.y>=0){int height,angle;if(editorFloor(nx>>16,(y>>16)+radius-2,(ny>>16)+radius+2,0,&height,&angle)){int candidate=fixed(height-radius);if(!land||candidate<ny){ny=candidate;land=1;}}}
-    if(nx<fixed(radius)){nx=fixed(radius);ball->velocity.x=ball->groundVel=0;}
-    if(nx>fixed(worldW-radius)){nx=fixed(worldW-radius);ball->velocity.x=ball->groundVel=0;}
+    if(!objectWraps((Entity*)ball)){if(nx<fixed(radius)){nx=fixed(radius);ball->velocity.x=ball->groundVel=0;}
+    if(nx>fixed(worldW-radius)){nx=fixed(worldW-radius);ball->velocity.x=ball->groundVel=0;}}
     if(ny<fixed(radius)){ny=fixed(radius);ball->velocity.y=0;}
     ball->position.x=nx;ball->position.y=ny;
     ball->onGround=land;ball->angle=ball->rotation=ball->collisionMode=0;

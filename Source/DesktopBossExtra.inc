@@ -43,7 +43,8 @@ static void spawnSonicBoss(void){
     boss.superMonitorSlot=-1;
     boss.homeX=wx((mainMonitor.left+mainMonitor.right)/2);boss.homeY=bossFloor(boss.homeX)-20;
     int freeIndex=DESKTOP_REGULAR_OPPONENTS;
-    spawningBossOpponent=1;spawnOpponent(0,boss.homeX,boss.homeY);spawningBossOpponent=0;boss.root=bossSlot=opponentSlots[freeIndex];boss.phase=0;opponents[freeIndex].monitorRolls=2;opponents[freeIndex].controllerEnabled=0;bossTheme(6);
+    if(chaosCurrent){freeIndex=-1;for(int n=0;n<DESKTOP_REGULAR_OPPONENTS;n++)if(!opponents[n].active&&(opponentSlots[n]!=SLOT_PLAYER2||!buddyCharacter)){freeIndex=n;break;}if(freeIndex<0){bossSlot=-1;return;}}
+    spawningBossOpponent=!chaosCurrent;spawnOpponent(0,boss.homeX,boss.homeY);spawningBossOpponent=0;if(!opponents[freeIndex].active){bossSlot=-1;return;}boss.root=bossSlot=opponentSlots[freeIndex];boss.phase=0;opponents[freeIndex].monitorRolls=2;opponents[freeIndex].controllerEnabled=0;bossTheme(6);
     logLine("SONIC BOSS normal phase spawned at primary monitor center");
 }
 static int bossOpponentLethal(EntityPlayer*b){
@@ -56,7 +57,7 @@ static int bossOpponentLethal(EntityPlayer*b){
 static void spawnBossSuperMonitor(void){
     if(boss.superMonitorGiven&&!boss.superMonitorBroken&&boss.superMonitorSlot>=RESERVE_ENTITY_COUNT){
         EntityItemBox*old=RSDK_GET_ENTITY(boss.superMonitorSlot,ItemBox);
-        if(old->classID==ItemBox->classID&&old->type==ITEMBOX_SUPER&&!old->isContents){if(dragItemSlot==boss.superMonitorSlot){dragItemSlot=-1;ReleaseCapture();}destroyEntity(old);}
+        if(old->classID==ItemBox->classID&&old->type==ITEMBOX_SUPER&&!old->isContents){if(dragItemSlot==boss.superMonitorSlot){dragItemSlot=-1;releaseGameCapture();}destroyEntity(old);}
     }
     boss.superMonitorGiven=1;EntityPlayer*p=player();int x=CLAMP((p->position.x>>16)+64,20,worldW-20),floor=bossFloor(x);
     if(p->onGround){int feet=(p->position.y>>16)+Player_GetHitbox(p)->bottom;for(int n=0;n<surfaceCount;n++){Surface*w=&surfaces[n];if(x>=w->l+16&&x<w->rgt-16&&abs(feet-w->t)<4)floor=w->t;}}

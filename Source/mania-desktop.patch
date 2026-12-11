@@ -1,5 +1,5 @@
 diff --git a/SonicMania/Game.c b/SonicMania/Game.c
-index 7b8a2a8..ed46737 100644
+index 7b8a2a84..ed467375 100644
 --- a/SonicMania/Game.c
 +++ b/SonicMania/Game.c
 @@ -1,4 +1,5 @@
@@ -45,7 +45,7 @@ index 9a263de9..3ffaaaf0 100644
  #define ENTITY_COUNT         (RESERVE_ENTITY_COUNT + SCENEENTITY_COUNT + TEMPENTITY_COUNT)
  #define TEMPENTITY_START     (ENTITY_COUNT - TEMPENTITY_COUNT)
 diff --git a/SonicMania/Objects/AIZ/AIZRockPile.c b/SonicMania/Objects/AIZ/AIZRockPile.c
-index 5c4517f..cf6dbe9 100644
+index 5c4517f0..cf6dbe97 100644
 --- a/SonicMania/Objects/AIZ/AIZRockPile.c
 +++ b/SonicMania/Objects/AIZ/AIZRockPile.c
 @@ -6,6 +6,7 @@
@@ -81,7 +81,7 @@ index 5c4517f..cf6dbe9 100644
                  if (player->characterID == ID_MIGHTY && player->state == Player_State_MightyHammerDrop)
                      player->velocity.y = yVelocity - 0x10000;
 diff --git a/SonicMania/Objects/AIZ/Sweep.c b/SonicMania/Objects/AIZ/Sweep.c
-index f206c84..ffe560d 100644
+index f206c84e..ffe560d7 100644
 --- a/SonicMania/Objects/AIZ/Sweep.c
 +++ b/SonicMania/Objects/AIZ/Sweep.c
 @@ -6,6 +6,7 @@
@@ -102,7 +102,7 @@ index f206c84..ffe560d 100644
              hitbox.left   = 2 * playerHitbox->left - (playerHitbox->left >> 1);
              hitbox.top    = 2 * playerHitbox->top - (playerHitbox->top >> 1);
 diff --git a/SonicMania/Objects/BSS/BSS_Message.c b/SonicMania/Objects/BSS/BSS_Message.c
-index cfbecae..c1e08c9 100644
+index cfbecae4..c1e08c9c 100644
 --- a/SonicMania/Objects/BSS/BSS_Message.c
 +++ b/SonicMania/Objects/BSS/BSS_Message.c
 @@ -6,6 +6,7 @@
@@ -129,11 +129,715 @@ index cfbecae..c1e08c9 100644
      RSDK.ResetEntitySlot(SLOT_BSS_MESSAGE, BSS_Message->classID, INT_TO_VOID(BSS_MESSAGE_GETSPHERES));
  }
  
+diff --git a/SonicMania/Objects/CPZ/AmoebaDroid.c b/SonicMania/Objects/CPZ/AmoebaDroid.c
+index c42a343e..9b61f3a2 100644
+--- a/SonicMania/Objects/CPZ/AmoebaDroid.c
++++ b/SonicMania/Objects/CPZ/AmoebaDroid.c
+@@ -6,13 +6,14 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectAmoebaDroid *AmoebaDroid;
+ 
+ void AmoebaDroid_Update(void)
+ {
+     RSDK_THIS(AmoebaDroid);
+-
++    if (Desktop_AmoebaDroidUpdate(self)) return;
+     StateMachine_Run(self->state);
+ }
+ 
+@@ -23,6 +24,7 @@ void AmoebaDroid_StaticUpdate(void) {}
+ void AmoebaDroid_Draw(void)
+ {
+     RSDK_THIS(AmoebaDroid);
++    if (Desktop_Enabled()) Desktop_BossPalette(1);
+ 
+     if (self->stateDraw) {
+         StateMachine_Run(self->stateDraw);
+@@ -30,6 +32,7 @@ void AmoebaDroid_Draw(void)
+     else {
+         RSDK.DrawSprite(&self->animator, NULL, false);
+     }
++    if (Desktop_Enabled()) Desktop_BossPalette(0);
+ }
+ 
+ void AmoebaDroid_Create(void *data)
+@@ -508,7 +511,7 @@ void AmoebaDroid_State_BounceAttack(void)
+     self->velocity.y += 0x2000;
+     self->position.y += self->velocity.y;
+ 
+-    EntityPlayer *player1 = RSDK_GET_ENTITY(SLOT_PLAYER1, Player);
++    EntityPlayer *player1 = Desktop_Enabled() ? Desktop_AttackTarget((Entity *)self) : RSDK_GET_ENTITY(SLOT_PLAYER1, Player);
+     if (self->position.x < player1->position.x)
+         self->position.x = self->position.x + 0x10000;
+     else if (self->position.x > player1->position.x)
+diff --git a/SonicMania/Objects/CPZ/CPZBoss.c b/SonicMania/Objects/CPZ/CPZBoss.c
+index 81680610..e82b3989 100644
+--- a/SonicMania/Objects/CPZ/CPZBoss.c
++++ b/SonicMania/Objects/CPZ/CPZBoss.c
+@@ -6,6 +6,7 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ #include <time.h>
+ 
+ ObjectCPZBoss *CPZBoss;
+@@ -13,6 +14,7 @@ ObjectCPZBoss *CPZBoss;
+ void CPZBoss_Update(void)
+ {
+     RSDK_THIS(CPZBoss);
++    if (Desktop_CPZBossUpdate(self)) return;
+ 
+     StateMachine_Run(self->state);
+ }
+@@ -24,10 +26,14 @@ void CPZBoss_StaticUpdate(void) {}
+ void CPZBoss_Draw(void)
+ {
+     RSDK_THIS(CPZBoss);
++    Desktop_BossPalette(1);
+ 
+-    RSDK.DrawSprite(&self->characterAnimator, NULL, false);
++    int oldInk=self->inkEffect,oldAlpha=self->alpha,fade=Desktop_PuyoCharacterFade(self);if(fade<255){self->inkEffect=INK_ALPHA;self->alpha=fade;}
++    if(fade>0)RSDK.DrawSprite(&self->characterAnimator, NULL, false);
++    self->inkEffect=oldInk;self->alpha=oldAlpha;
+     RSDK.DrawSprite(&self->enterAnimator, &self->startPos, false);
+     RSDK.DrawSprite(&self->panelAnimator, &self->startPos, false);
++    Desktop_BossPalette(0);
+ }
+ 
+ void CPZBoss_Create(void *data)
+@@ -106,6 +112,7 @@ void CPZBoss_Explode_Player(void)
+ 
+ bool32 CPZBoss_CheckMatchReset(void)
+ {
++    if (Desktop_PuyoActive()) return false;
+     RSDK_THIS(CPZBoss);
+ 
+     if (!RSDK.CheckOnScreen(self, NULL)) {
+@@ -278,8 +285,7 @@ void CPZBoss_State_SetupMatch(void)
+         self->direction = FLIP_NONE;
+         RSDK.SetSpriteAnimation(CPZBoss->playerFrames, 2, &self->characterAnimator, false, 0);
+         self->state = CPZBoss_State_HandleMatch_Player;
+-        RSDK.SetDrawGroupProperties(Zone->objectDrawGroup[1], false, CPZBoss_DrawHook_SetupPuyoHUD);
+-        RSDK.SetDrawGroupProperties(Zone->objectDrawGroup[1] + 1, false, CPZBoss_DrawHook_RemovePuyoHUD);
++        if (!Desktop_Enabled()) { RSDK.SetDrawGroupProperties(Zone->objectDrawGroup[1], false, CPZBoss_DrawHook_SetupPuyoHUD); RSDK.SetDrawGroupProperties(Zone->objectDrawGroup[1] + 1, false, CPZBoss_DrawHook_RemovePuyoHUD); }
+     }
+ }
+ 
+diff --git a/SonicMania/Objects/CPZ/CaterkillerJr.c b/SonicMania/Objects/CPZ/CaterkillerJr.c
+index 38049eff..2e836e83 100644
+--- a/SonicMania/Objects/CPZ/CaterkillerJr.c
++++ b/SonicMania/Objects/CPZ/CaterkillerJr.c
+@@ -6,12 +6,14 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectCaterkillerJr *CaterkillerJr;
+ 
+ void CaterkillerJr_Update(void)
+ {
+     RSDK_THIS(CaterkillerJr);
++    if (Desktop_LevelObjectSuspended(self)) return;
+ 
+     self->active = ACTIVE_NORMAL;
+     StateMachine_Run(self->state);
+@@ -51,6 +53,7 @@ void CaterkillerJr_Draw(void)
+ void CaterkillerJr_Create(void *data)
+ {
+     RSDK_THIS(CaterkillerJr);
++    Desktop_CPZObjectCreated(self);
+ 
+     if (!SceneInfo->inEditor) {
+         self->visible           = true;
+diff --git a/SonicMania/Objects/CPZ/ChemicalBall.c b/SonicMania/Objects/CPZ/ChemicalBall.c
+index b27d1e85..368a6ec0 100644
+--- a/SonicMania/Objects/CPZ/ChemicalBall.c
++++ b/SonicMania/Objects/CPZ/ChemicalBall.c
+@@ -6,16 +6,19 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectChemicalBall *ChemicalBall;
+ 
+ void ChemicalBall_Update(void)
+ {
+     RSDK_THIS(ChemicalBall);
++    if (Desktop_LevelObjectSuspended(self)) return;
+ 
+     if (globals->gameMode == MODE_TIMEATTACK && TimeAttackGate && TimeAttackGate->isFinished)
+         destroyEntity(self);
+ 
++    if(Desktop_ChemicalBallUpdate(self))return;
+     StateMachine_Run(self->state);
+ }
+ 
+@@ -27,12 +30,14 @@ void ChemicalBall_Draw(void)
+ {
+     RSDK_THIS(ChemicalBall);
+ 
++    if(Desktop_ChemicalBallDraw(self))return;
+     RSDK.DrawSprite(&self->animator, &self->drawPos, false);
+ }
+ 
+ void ChemicalBall_Create(void *data)
+ {
+     RSDK_THIS(ChemicalBall);
++    Desktop_CPZObjectCreated(self);
+ 
+     self->visible       = true;
+     self->drawGroup     = Zone->objectDrawGroup[0];
+diff --git a/SonicMania/Objects/CPZ/ChemicalPool.c b/SonicMania/Objects/CPZ/ChemicalPool.c
+index 3e529a8b..32fd318c 100644
+--- a/SonicMania/Objects/CPZ/ChemicalPool.c
++++ b/SonicMania/Objects/CPZ/ChemicalPool.c
+@@ -6,12 +6,14 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectChemicalPool *ChemicalPool;
+ 
+ void ChemicalPool_Update(void)
+ {
+     RSDK_THIS(ChemicalPool);
++    if(Desktop_ChemicalPoolUpdate(self))return;
+ 
+     if (self->timer > 0)
+         self->timer--;
+@@ -28,6 +30,7 @@ void ChemicalPool_StaticUpdate(void) {}
+ void ChemicalPool_Draw(void)
+ {
+     RSDK_THIS(ChemicalPool);
++    if (Desktop_ChemicalPoolDraw(self)) return;
+ 
+     RSDKScreenInfo *screen = &ScreenInfo[SceneInfo->currentScreenID];
+ 
+diff --git a/SonicMania/Objects/CPZ/DNARiser.c b/SonicMania/Objects/CPZ/DNARiser.c
+index 657e8c51..27721a77 100644
+--- a/SonicMania/Objects/CPZ/DNARiser.c
++++ b/SonicMania/Objects/CPZ/DNARiser.c
+@@ -6,12 +6,14 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectDNARiser *DNARiser;
+ 
+ void DNARiser_Update(void)
+ {
+     RSDK_THIS(DNARiser);
++    if (Desktop_LevelObjectSuspended(self)) return;
+ 
+     if (self->scaleTimer)
+         self->scaleTimer--;
+@@ -46,6 +48,7 @@ void DNARiser_Draw(void)
+ void DNARiser_Create(void *data)
+ {
+     RSDK_THIS(DNARiser);
++    Desktop_CPZObjectCreated(self);
+     self->visible   = true;
+     self->active    = ACTIVE_BOUNDS;
+     self->drawGroup = Zone->objectDrawGroup[0] + 1;
+@@ -190,7 +193,7 @@ void DNARiser_State_HandleInteractions(void)
+                 player->position.y = self->position.y;
+                 player->velocity.x = 0;
+                 player->velocity.y = 0;
+-                if (!player->sidekick) {
++                if ((!player->sidekick || Desktop_IsControlled(player))) {
+                     self->risePos = 0;
+                     self->active  = ACTIVE_NORMAL;
+                     self->state   = DNARiser_State_HelixRise;
+diff --git a/SonicMania/Objects/CPZ/Grabber.c b/SonicMania/Objects/CPZ/Grabber.c
+index 37999bf3..a649947b 100644
+--- a/SonicMania/Objects/CPZ/Grabber.c
++++ b/SonicMania/Objects/CPZ/Grabber.c
+@@ -6,12 +6,14 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectGrabber *Grabber;
+ 
+ void Grabber_Update(void)
+ {
+     RSDK_THIS(Grabber);
++    if (Desktop_ItemHeld(self)) return;
+ 
+     StateMachine_Run(self->state);
+ }
+diff --git a/SonicMania/Objects/CPZ/OneWayDoor.c b/SonicMania/Objects/CPZ/OneWayDoor.c
+index d1928880..4c0e9745 100644
+--- a/SonicMania/Objects/CPZ/OneWayDoor.c
++++ b/SonicMania/Objects/CPZ/OneWayDoor.c
+@@ -6,12 +6,14 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectOneWayDoor *OneWayDoor;
+ 
+ void OneWayDoor_Update(void)
+ {
+     RSDK_THIS(OneWayDoor);
++    if (Desktop_LevelObjectSuspended(self)) return;
+ 
+     StateMachine_Run(self->state);
+ 
+@@ -32,6 +34,7 @@ void OneWayDoor_Draw(void)
+ void OneWayDoor_Create(void *data)
+ {
+     RSDK_THIS(OneWayDoor);
++    Desktop_CPZObjectCreated(self);
+ 
+     self->active        = ACTIVE_BOUNDS;
+     self->visible       = true;
+diff --git a/SonicMania/Objects/CPZ/Reagent.c b/SonicMania/Objects/CPZ/Reagent.c
+index cabc29b4..2d89c24d 100644
+--- a/SonicMania/Objects/CPZ/Reagent.c
++++ b/SonicMania/Objects/CPZ/Reagent.c
+@@ -6,6 +6,7 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectReagent *Reagent;
+ 
+@@ -30,6 +31,7 @@ void Reagent_Draw(void)
+ void Reagent_Create(void *data)
+ {
+     RSDK_THIS(Reagent);
++    Desktop_CPZObjectCreated(self);
+ 
+     if (!SceneInfo->inEditor) {
+         self->visible       = true;
+@@ -89,7 +91,7 @@ void Reagent_State_CheckPoolCollisions(void)
+ 
+     foreach_all(ChemicalPool, chemPool)
+     {
+-        if (RSDK.CheckObjectCollisionTouchBox(self, &Reagent->hitbox, chemPool, &chemPool->hitbox)) {
++        if (Desktop_CPZReagentPoolAllowed(self,chemPool)&&RSDK.CheckObjectCollisionTouchBox(self, &Reagent->hitbox, chemPool, &chemPool->hitbox)) {
+             self->velocity.y >>= 2;
+             self->originPos.x = self->position.x;
+             self->state       = Reagent_State_ChangingPoolType;
+diff --git a/SonicMania/Objects/CPZ/RotatingStair.c b/SonicMania/Objects/CPZ/RotatingStair.c
+index 14edbccf..64bbdd33 100644
+--- a/SonicMania/Objects/CPZ/RotatingStair.c
++++ b/SonicMania/Objects/CPZ/RotatingStair.c
+@@ -6,10 +6,11 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectRotatingStair *RotatingStair;
+ 
+-void RotatingStair_Update(void) { Platform_Update(); }
++void RotatingStair_Update(void) { if(Desktop_LevelObjectSuspended(SceneInfo->entity))return;int saved=Desktop_CPZPlatformBegin(SceneInfo->entity);Platform_Update();Desktop_CPZPlatformEnd(saved); }
+ 
+ void RotatingStair_LateUpdate(void) {}
+ 
+@@ -25,6 +26,7 @@ void RotatingStair_Draw(void)
+ void RotatingStair_Create(void *data)
+ {
+     RSDK_THIS(RotatingStair);
++    Desktop_CPZObjectCreated(self);
+ 
+     self->frameID   = 2;
+     self->collision = PLATFORM_C_SOLID;
+diff --git a/SonicMania/Objects/CPZ/SpeedBooster.c b/SonicMania/Objects/CPZ/SpeedBooster.c
+index 39219e8f..283b08af 100644
+--- a/SonicMania/Objects/CPZ/SpeedBooster.c
++++ b/SonicMania/Objects/CPZ/SpeedBooster.c
+@@ -6,12 +6,15 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectSpeedBooster *SpeedBooster;
+ 
+ void SpeedBooster_Update(void)
+ {
+     RSDK_THIS(SpeedBooster);
++    if(Desktop_ItemHeld(self))return;
++    if(Desktop_SpeedBoosterUpdate(self))return;
+ 
+     StateMachine_Run(self->state);
+ 
+@@ -28,6 +31,7 @@ void SpeedBooster_StaticUpdate(void) {}
+ void SpeedBooster_Draw(void)
+ {
+     RSDK_THIS(SpeedBooster);
++    if(Desktop_Enabled())self->animator.rotationStyle=ROTSTYLE_FULL;
+ 
+     RSDK.DrawSprite(&self->animator, &self->drawPos, false);
+ }
+diff --git a/SonicMania/Objects/CPZ/Spiny.c b/SonicMania/Objects/CPZ/Spiny.c
+index 474d5b89..31cc16ba 100644
+--- a/SonicMania/Objects/CPZ/Spiny.c
++++ b/SonicMania/Objects/CPZ/Spiny.c
+@@ -6,12 +6,14 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectSpiny *Spiny;
+ 
+ void Spiny_Update(void)
+ {
+     RSDK_THIS(Spiny);
++    if (Desktop_ItemHeld(self)) return;
+ 
+     StateMachine_Run(self->state);
+ }
+diff --git a/SonicMania/Objects/CPZ/Springboard.c b/SonicMania/Objects/CPZ/Springboard.c
+index 750dbf37..ead4c5b4 100644
+--- a/SonicMania/Objects/CPZ/Springboard.c
++++ b/SonicMania/Objects/CPZ/Springboard.c
+@@ -6,12 +6,14 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectSpringboard *Springboard;
+ 
+ void Springboard_Update(void)
+ {
+     RSDK_THIS(Springboard);
++    if (Desktop_LevelObjectSuspended(self)) return;
+ 
+     RSDK.ProcessAnimation(&self->animator);
+ 
+@@ -187,6 +189,7 @@ void Springboard_Draw(void)
+ void Springboard_Create(void *data)
+ {
+     RSDK_THIS(Springboard);
++    Desktop_CPZObjectCreated(self);
+ 
+     self->visible   = true;
+     self->drawGroup = Zone->objectDrawGroup[0];
+diff --git a/SonicMania/Objects/CPZ/Staircase.c b/SonicMania/Objects/CPZ/Staircase.c
+index bca0fa48..e78430c4 100644
+--- a/SonicMania/Objects/CPZ/Staircase.c
++++ b/SonicMania/Objects/CPZ/Staircase.c
+@@ -6,12 +6,14 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectStaircase *Staircase;
+ 
+ void Staircase_Update(void)
+ {
+     RSDK_THIS(Staircase);
++    if (Desktop_LevelObjectSuspended(self)) return;
+ 
+     StateMachine_Run(self->state);
+ }
+@@ -30,6 +32,7 @@ void Staircase_Draw(void)
+ void Staircase_Create(void *data)
+ {
+     RSDK_THIS(Staircase);
++    Desktop_CPZObjectCreated(self);
+ 
+     self->visible       = true;
+     self->drawGroup     = Zone->objectDrawGroup[0];
+diff --git a/SonicMania/Objects/CPZ/StickyPlatform.c b/SonicMania/Objects/CPZ/StickyPlatform.c
+index f1a58991..9a66a539 100644
+--- a/SonicMania/Objects/CPZ/StickyPlatform.c
++++ b/SonicMania/Objects/CPZ/StickyPlatform.c
+@@ -6,12 +6,14 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectStickyPlatform *StickyPlatform;
+ 
+ void StickyPlatform_Update(void)
+ {
+     RSDK_THIS(StickyPlatform);
++    if (Desktop_LevelObjectSuspended(self)) return;
+ 
+     self->active = ACTIVE_NORMAL;
+     StateMachine_Run(self->state);
+@@ -56,6 +58,7 @@ void StickyPlatform_Draw(void)
+ void StickyPlatform_Create(void *data)
+ {
+     RSDK_THIS(StickyPlatform);
++    Desktop_CPZObjectCreated(self);
+ 
+     self->drawFX = FX_FLIP;
+     if (!SceneInfo->inEditor) {
+diff --git a/SonicMania/Objects/CPZ/Syringe.c b/SonicMania/Objects/CPZ/Syringe.c
+index 098becd6..41dcb734 100644
+--- a/SonicMania/Objects/CPZ/Syringe.c
++++ b/SonicMania/Objects/CPZ/Syringe.c
+@@ -6,18 +6,22 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectSyringe *Syringe;
+ 
+ void Syringe_Update(void)
+ {
+     RSDK_THIS(Syringe);
++    if (Desktop_LevelObjectSuspended(self)) return;
+ 
+     if (self->activated) {
+         if (self->offsetY < 0x280000) {
+             self->offsetY += 0x8000;
+-            if (!(Zone->timer & 3))
+-                CREATE_ENTITY(Reagent, INT_TO_VOID(self->type), self->position.x, self->position.y + 0x680000);
++            if (!(Zone->timer & 3)){
++                EntityReagent*drop=CREATE_ENTITY(Reagent, INT_TO_VOID(self->type), self->position.x, self->position.y + 0x680000);
++                Desktop_CPZReagentChild(self,drop);
++            }
+         }
+ 
+         self->active = ACTIVE_NORMAL;
+@@ -60,7 +64,7 @@ void Syringe_Draw(void)
+ 
+     drawPos.x = self->position.x;
+     drawPos.y = self->position.y + self->offsetY;
+-    RSDK.DrawRect(drawPos.x - 0x100000, drawPos.y, 0x200000, 0x4E0000 - self->offsetY, self->color, 0xC0, INK_ALPHA, false);
++    if(!Desktop_CPZSyringeLiquid(self)) RSDK.DrawRect(drawPos.x - 0x100000, drawPos.y, 0x200000, 0x4E0000 - self->offsetY, self->color, 0xC0, INK_ALPHA, false);
+     RSDK.DrawSprite(&self->handleAnimator, &drawPos, false);
+     RSDK.DrawSprite(&self->containerAnimator, NULL, false);
+ }
+@@ -68,6 +72,7 @@ void Syringe_Draw(void)
+ void Syringe_Create(void *data)
+ {
+     RSDK_THIS(Syringe);
++    Desktop_CPZObjectCreated(self);
+ 
+     if (!SceneInfo->inEditor) {
+         self->visible       = true;
+diff --git a/SonicMania/Objects/CPZ/TippingPlatform.c b/SonicMania/Objects/CPZ/TippingPlatform.c
+index 14003191..668afb02 100644
+--- a/SonicMania/Objects/CPZ/TippingPlatform.c
++++ b/SonicMania/Objects/CPZ/TippingPlatform.c
+@@ -6,12 +6,15 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectTippingPlatform *TippingPlatform;
+ 
+ void TippingPlatform_Update(void)
+ {
+     RSDK_THIS(TippingPlatform);
++    if (Desktop_LevelObjectSuspended(self)) return;
++    int desktopSavedFrames=Desktop_CPZPlatformBegin(self);
+ 
+     if (self->bossID) {
+         if (self->animator.frameID) {
+@@ -76,6 +79,7 @@ void TippingPlatform_Update(void)
+     }
+ 
+     Platform_Update();
++    Desktop_CPZPlatformEnd(desktopSavedFrames);
+ }
+ 
+ void TippingPlatform_LateUpdate(void) {}
+@@ -92,6 +96,7 @@ void TippingPlatform_Draw(void)
+ void TippingPlatform_Create(void *data)
+ {
+     RSDK_THIS(TippingPlatform);
++    Desktop_CPZObjectCreated(self);
+ 
+     if (!self->interval)
+         self->interval = -16;
+@@ -115,7 +120,7 @@ void TippingPlatform_Create(void *data)
+         if (self->bossID > TIPPINGPLATFORM_PLAYER) {
+             foreach_all(Syringe, syringe)
+             {
+-                if (syringe->tag == self->bossID) {
++                if (syringe->tag == self->bossID&&Desktop_CPZSyringeLinked(self,syringe)) {
+                     self->syringe = syringe;
+                     if (syringe) {
+                         self->updateRange.x = abs(self->position.x - syringe->position.x) + 0x400000;
+@@ -221,7 +226,7 @@ void TippingPlatform_EditorDraw(void)
+         if (self->bossID > TIPPINGPLATFORM_PLAYER) {
+             foreach_all(Syringe, syringe)
+             {
+-                if (syringe->tag == self->bossID) {
++                if (syringe->tag == self->bossID&&Desktop_CPZSyringeLinked(self,syringe)) {
+                     DrawHelpers_DrawArrow(self->position.x, self->position.y, syringe->position.x, syringe->position.y, 0xFFFF00, INK_NONE, 0xFF);
+                     foreach_break;
+                 }
+diff --git a/SonicMania/Objects/CPZ/TransportTube.c b/SonicMania/Objects/CPZ/TransportTube.c
+index 563ef857..bee02ef6 100644
+--- a/SonicMania/Objects/CPZ/TransportTube.c
++++ b/SonicMania/Objects/CPZ/TransportTube.c
+@@ -6,14 +6,17 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectTransportTube *TransportTube;
+ 
+ void TransportTube_Update(void)
+ {
+     RSDK_THIS(TransportTube);
++    if(Desktop_LevelObjectSuspended(self))return;
+ 
+     StateMachine_Run(self->state);
++    Desktop_CPZTransportTouch(self);
+ }
+ 
+ void TransportTube_LateUpdate(void) {}
+@@ -186,7 +189,8 @@ void TransportTube_State_ToTargetEntity(void)
+                 else
+                     TransportTube->nextSlot[i] = -1;
+ 
+-                EntityTransportTube *node = RSDK_GET_ENTITY(SceneInfo->entitySlot + TransportTube->nextSlot[i], TransportTube);
++                EntityTransportTube *node = Desktop_CPZTransportTarget(self,TransportTube->nextSlot[i]);
++                if(!node||node->classID!=TransportTube->classID){player->state=Player_State_Air;player->interaction=true;player->tileCollisions=TILECOLLISION_DOWN;player->drawGroup=Zone->playerDrawGroup[0];TransportTube->nextSlot[i]=0;self->players[i]=NULL;continue;}
+                 int32 angle        = RSDK.ATan2(FROM_FIXED(node->position.x - player->position.x), FROM_FIXED(node->position.y - player->position.y));
+                 player->velocity.x        = 0xC00 * RSDK.Cos256(angle);
+                 player->velocity.y        = 0xC00 * RSDK.Sin256(angle);
+@@ -211,7 +215,8 @@ void TransportTube_State_TargetSeqNode(void)
+                     player->position.x = self->position.x;
+                     player->position.y = self->position.y;
+ 
+-                    EntityTransportTube *node = RSDK_GET_ENTITY(SceneInfo->entitySlot + TransportTube->nextSlot[i], TransportTube);
++                    EntityTransportTube *node = Desktop_CPZTransportTarget(self,TransportTube->nextSlot[i]);
++                if(!node||node->classID!=TransportTube->classID){player->state=Player_State_Air;player->interaction=true;player->tileCollisions=TILECOLLISION_DOWN;player->drawGroup=Zone->playerDrawGroup[0];TransportTube->nextSlot[i]=0;self->players[i]=NULL;continue;}
+                     int32 angle = RSDK.ATan2(FROM_FIXED(node->position.x - player->position.x), FROM_FIXED(node->position.y - player->position.y));
+                     player->velocity.x = 0xC00 * RSDK.Cos256(angle);
+                     player->velocity.y = 0xC00 * RSDK.Sin256(angle);
+diff --git a/SonicMania/Objects/CPZ/TransportTube.h b/SonicMania/Objects/CPZ/TransportTube.h
+index a98c1b96..eb501e66 100644
+--- a/SonicMania/Objects/CPZ/TransportTube.h
++++ b/SonicMania/Objects/CPZ/TransportTube.h
+@@ -28,7 +28,7 @@ typedef enum {
+ // Object Class
+ struct ObjectTransportTube {
+     RSDK_OBJECT
+-    int32 nextSlot[4];
++    int32 nextSlot[PLAYER_COUNT];
+     uint16 aniFrames;
+     uint16 sfxTravel;
+ };
+diff --git a/SonicMania/Objects/CPZ/TubeSpring.c b/SonicMania/Objects/CPZ/TubeSpring.c
+index 24e38cad..1fbe64c9 100644
+--- a/SonicMania/Objects/CPZ/TubeSpring.c
++++ b/SonicMania/Objects/CPZ/TubeSpring.c
+@@ -6,12 +6,14 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectTubeSpring *TubeSpring;
+ 
+ void TubeSpring_Update(void)
+ {
+     RSDK_THIS(TubeSpring);
++    if (Desktop_LevelObjectSuspended(self)) return;
+ 
+     if (self->timer > 0)
+         self->timer--;
+@@ -35,6 +37,7 @@ void TubeSpring_Draw(void)
+ void TubeSpring_Create(void *data)
+ {
+     RSDK_THIS(TubeSpring);
++    Desktop_CPZObjectCreated(self);
+ 
+     Spring_Create(NULL);
+     RSDK.SetSpriteAnimation(TubeSpring->aniFrames, 0, &self->animator, true, 0);
+diff --git a/SonicMania/Objects/CPZ/TwistedTubes.c b/SonicMania/Objects/CPZ/TwistedTubes.c
+index c5d66282..456acd21 100644
+--- a/SonicMania/Objects/CPZ/TwistedTubes.c
++++ b/SonicMania/Objects/CPZ/TwistedTubes.c
+@@ -6,12 +6,14 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectTwistedTubes *TwistedTubes;
+ 
+ void TwistedTubes_Update(void)
+ {
+     RSDK_THIS(TwistedTubes);
++    if (Desktop_LevelObjectSuspended(self)) return;
+ 
+     StateMachine_Run(self->state);
+ }
+@@ -64,6 +66,7 @@ void TwistedTubes_Draw(void)
+ void TwistedTubes_Create(void *data)
+ {
+     RSDK_THIS(TwistedTubes);
++    Desktop_CPZObjectCreated(self);
+ 
+     self->drawFX = FX_FLIP;
+     if (!SceneInfo->inEditor) {
+@@ -127,12 +130,14 @@ void TwistedTubes_State_HandleInteractions(void)
+             bool32 entered = false;
+             if (Player_CheckCollisionTouch(player, self, &TwistedTubes->hitboxEntryL)) {
+                 EntityTwistedTubes *tube = CREATE_ENTITY(TwistedTubes, player, self->position.x, self->position.y + 0x300000);
++                Desktop_TwistedTubeChild(self,tube);
+                 tube->isPermanent        = true;
+                 tube->height             = self->height + 2;
+                 entered                  = true;
+             }
+             else if (Player_CheckCollisionTouch(player, self, &TwistedTubes->hitboxEntryR)) {
+                 EntityTwistedTubes *tube = CREATE_ENTITY(TwistedTubes, player, self->position.x, self->position.y + 0x300000);
++                Desktop_TwistedTubeChild(self,tube);
+                 tube->isPermanent        = true;
+                 tube->height             = self->height + 3;
+                 entered                  = true;
+@@ -287,8 +292,10 @@ void TwistedTubes_State_ExitL(void)
+     EntityPlayer *player = self->player;
+     player->position.y   = self->position.y;
+ 
+-    if (player->velocity.x <= -0x80000)
++    if (player->velocity.x <= -0x80000){
++        Desktop_CPZTwistedExit(self);
+         destroyEntity(self);
++    }
+     else
+         player->velocity.x -= 0x8000;
+ 
+@@ -303,8 +310,10 @@ void TwistedTubes_State_ExitR(void)
+     EntityPlayer *player = self->player;
+     player->position.y   = self->position.y;
+ 
+-    if (player->velocity.x >= 0x80000)
++    if (player->velocity.x >= 0x80000){
++        Desktop_CPZTwistedExit(self);
+         destroyEntity(self);
++    }
+     else
+         player->velocity.x += 0x8000;
+     if (!Player_CheckValidState(player))
 diff --git a/SonicMania/Objects/Common/BreakableWall.c b/SonicMania/Objects/Common/BreakableWall.c
-index 13affca..3b7b047 100644
+index 13affcaf..3deb803c 100644
 --- a/SonicMania/Objects/Common/BreakableWall.c
 +++ b/SonicMania/Objects/Common/BreakableWall.c
-@@ -6,6 +6,7 @@
+@@ -6,12 +6,14 @@
  // ---------------------------------------------------------------------
  
  #include "Game.h"
@@ -141,7 +845,36 @@ index 13affca..3b7b047 100644
  
  ObjectBreakableWall *BreakableWall;
  
-@@ -321,7 +322,7 @@ void BreakableWall_CheckBreak_Wall(void)
+ void BreakableWall_Update(void)
+ {
+     RSDK_THIS(BreakableWall);
++    if (Desktop_LevelObjectSuspended(self)) return;
+ 
+     StateMachine_Run(self->state);
+ }
+@@ -163,10 +165,10 @@ void BreakableWall_State_FallingTile(void)
+     RSDK_THIS(BreakableWall);
+ 
+     if (--self->timer <= 0) {
+-        RSDK.SetTile(self->targetLayer, self->tilePos.x, self->tilePos.y, -1);
++        Desktop_TerrainSetTile(self, self->targetLayer, self->tilePos.x, self->tilePos.y, -1);
+ 
+         if (self->drawGroup < Zone->objectDrawGroup[0] && BreakableWall->farPlaneLayer != (uint16)-1) {
+-            RSDK.SetTile(BreakableWall->farPlaneLayer, self->tilePos.x, self->tilePos.y, -1);
++            Desktop_TerrainSetTile(self, BreakableWall->farPlaneLayer, self->tilePos.x, self->tilePos.y, -1);
+         }
+ 
+         self->state     = BreakableWall_State_Tile;
+@@ -288,7 +290,7 @@ void BreakableWall_Draw_Tile(void)
+     RSDK_THIS(BreakableWall);
+ 
+     self->angle = self->rotation;
+-    RSDK.DrawTile(&self->tileInfo, 1, 1, NULL, NULL, false);
++    if(!Desktop_TerrainDrawTile(self,self->tileInfo))RSDK.DrawTile(&self->tileInfo, 1, 1, NULL, NULL, false);
+ }
+ 
+ // Breaking
+@@ -321,7 +323,7 @@ void BreakableWall_CheckBreak_Wall(void)
          bool32 canBreak = abs(player->groundVel) >= 0x48000 && player->onGround && player->animator.animationID == ANI_JUMP;
  
          if (player->shield == SHIELD_FIRE) {
@@ -150,7 +883,7 @@ index 13affca..3b7b047 100644
              canBreak |= shield->shieldAnimator.animationID == SHIELDANI_FIREATTACK;
          }
  
-@@ -336,7 +337,7 @@ void BreakableWall_CheckBreak_Wall(void)
+@@ -336,7 +338,7 @@ void BreakableWall_CheckBreak_Wall(void)
          if (player->state == Ice_PlayerState_Frozen)
              canBreak |= abs(player->groundVel) >= 0x48000;
  
@@ -159,7 +892,7 @@ index 13affca..3b7b047 100644
              if (Player_CheckCollisionTouch(player, self, &self->hitbox)) {
                  BreakableWall_Break(self, player->position.x > self->position.x);
  
-@@ -419,7 +420,7 @@ void BreakableWall_CheckBreak_Floor(void)
+@@ -419,7 +421,7 @@ void BreakableWall_CheckBreak_Floor(void)
              if (player->groundedStore && player->collisionMode != CMODE_LWALL && player->collisionMode != CMODE_RWALL)
                  canBreak = false;
  
@@ -168,7 +901,7 @@ index 13affca..3b7b047 100644
                  player->onGround = false;
  
                  BreakableWall_Break(self, FLIP_Y);
-@@ -454,7 +455,7 @@ void BreakableWall_CheckBreak_BurrowFloor(void)
+@@ -454,7 +456,7 @@ void BreakableWall_CheckBreak_BurrowFloor(void)
  #endif
          bool32 onGround = player->onGround;
  
@@ -177,7 +910,7 @@ index 13affca..3b7b047 100644
              && ((player->collisionPlane == 1 && self->type == BREAKWALL_TYPE_BURROWFLOOR_B) || self->type == BREAKWALL_TYPE_BURROWFLOOR)) {
  #if MANIA_USE_PLUS
              if (self->onlyMighty) {
-@@ -492,7 +493,7 @@ void BreakableWall_CheckBreak_BurrowFloor(void)
+@@ -492,7 +494,7 @@ void BreakableWall_CheckBreak_BurrowFloor(void)
              if (onGround && player->collisionMode != CMODE_LWALL && player->collisionMode != CMODE_RWALL)
                  canBreak = false;
  
@@ -186,7 +919,7 @@ index 13affca..3b7b047 100644
                  player->onGround = false;
  
                  int32 sizeX = self->size.x;
-@@ -553,7 +554,7 @@ void BreakableWall_CheckBreak_BurrowFloorUp(void)
+@@ -553,7 +555,7 @@ void BreakableWall_CheckBreak_BurrowFloorUp(void)
                  continue;
  #endif
  
@@ -195,11 +928,35 @@ index 13affca..3b7b047 100644
                  int32 sizeX = self->size.x;
                  int32 sizeY = self->size.y;
                  int32 posX  = self->position.x;
+@@ -648,8 +650,8 @@ void BreakableWall_Break(EntityBreakableWall *self, uint8 direction)
+ 
+         for (int32 x = 0; x < self->size.x; ++x) {
+             int32 tileX               = (curX + startX) >> 20;
+-            EntityBreakableWall *tile = CREATE_ENTITY(BreakableWall, INT_TO_VOID(BREAKWALL_TILE_FIXED), curX + startX, curY + startY);
+-            tile->tileInfo            = RSDK.GetTile(self->priority, tileX, tileY);
++            EntityBreakableWall *tile = Desktop_TerrainDebris(self, INT_TO_VOID(BREAKWALL_TILE_FIXED), curX + startX, curY + startY);
++            tile->tileInfo            = Desktop_TerrainGetTile(self, self->priority, tileX, tileY);
+             tile->drawGroup           = self->drawGroup;
+ 
+             switch (direction) {
+@@ -684,10 +686,10 @@ void BreakableWall_Break(EntityBreakableWall *self, uint8 direction)
+                 }
+             }
+ 
+-            RSDK.SetTile(self->priority, tileX, tileY, -1);
++            Desktop_TerrainSetTile(self, self->priority, tileX, tileY, -1);
+             if (self->drawGroup < Zone->objectDrawGroup[0]) {
+                 if (BreakableWall->farPlaneLayer != (uint16)-1)
+-                    RSDK.SetTile(BreakableWall->farPlaneLayer, tileX, tileY, -1);
++                    Desktop_TerrainSetTile(self, BreakableWall->farPlaneLayer, tileX, tileY, -1);
+             }
+ 
+             curX += TO_FIXED(16);
 diff --git a/SonicMania/Objects/Common/CollapsingPlatform.c b/SonicMania/Objects/Common/CollapsingPlatform.c
-index 195ee66..dabb981 100644
+index 195ee660..5bdc3597 100644
 --- a/SonicMania/Objects/Common/CollapsingPlatform.c
 +++ b/SonicMania/Objects/Common/CollapsingPlatform.c
-@@ -6,6 +6,7 @@
+@@ -6,12 +6,14 @@
  // ---------------------------------------------------------------------
  
  #include "Game.h"
@@ -207,7 +964,14 @@ index 195ee66..dabb981 100644
  
  ObjectCollapsingPlatform *CollapsingPlatform;
  
-@@ -45,7 +46,7 @@ void CollapsingPlatform_Update(void)
+ void CollapsingPlatform_Update(void)
+ {
+     RSDK_THIS(CollapsingPlatform);
++    if (Desktop_LevelObjectSuspended(self)) return;
+ 
+     self->visible = false;
+     if (DebugMode)
+@@ -45,7 +47,7 @@ void CollapsingPlatform_Update(void)
  #if MANIA_USE_PLUS
                      && (!self->mightyOnly || (player->characterID == ID_MIGHTY && player->state == Player_State_MightyHammerDrop))
  #endif
@@ -216,8 +980,44 @@ index 195ee66..dabb981 100644
                      self->stoodPos.x = player->position.x;
  #if MANIA_USE_PLUS
                      if (player->characterID == ID_MIGHTY && player->jumpAbilityState > 1) {
+@@ -145,7 +147,7 @@ void CollapsingPlatform_Create(void *data)
+             int32 sy = self->size.y >> 20;
+             for (int32 y = 0; y < sy; ++y) {
+                 for (int32 x = 0; x < sx; ++x) {
+-                    self->storedTiles[x + y * (self->size.x >> 20)] = RSDK.GetTile(self->targetLayer, x + xOff, y + yOff);
++                    self->storedTiles[x + y * (self->size.x >> 20)] = Desktop_TerrainGetTile(self, self->targetLayer, x + xOff, y + yOff);
+                 }
+             }
+         }
+@@ -198,7 +200,7 @@ void CollapsingPlatform_State_Left(void)
+ 
+     for (int32 y = 0; y < sy; ++y) {
+         for (int32 x = 0; x < sx; ++x) {
+-            EntityBreakableWall *tile = CREATE_ENTITY(BreakableWall, INT_TO_VOID(BREAKWALL_TILE_DYNAMIC), tx, ty);
++            EntityBreakableWall *tile = Desktop_TerrainDebris(self, INT_TO_VOID(BREAKWALL_TILE_DYNAMIC), tx, ty);
+             tile->targetLayer         = self->targetLayer;
+             tile->tileInfo            = *tiles;
+             tile->drawGroup           = self->drawGroup;
+@@ -233,7 +235,7 @@ void CollapsingPlatform_State_Right(void)
+ 
+     for (int32 y = 0; y < sy; ++y) {
+         for (int32 x = 0; x < sx; ++x) {
+-            EntityBreakableWall *tile = CREATE_ENTITY(BreakableWall, INT_TO_VOID(BREAKWALL_TILE_DYNAMIC), tx, ty);
++            EntityBreakableWall *tile = Desktop_TerrainDebris(self, INT_TO_VOID(BREAKWALL_TILE_DYNAMIC), tx, ty);
+             tile->targetLayer         = self->targetLayer;
+             tile->tileInfo            = *tiles;
+             tile->drawGroup           = self->drawGroup;
+@@ -269,7 +271,7 @@ void CollapsingPlatform_State_Center(void)
+ 
+     for (int32 y = 0; y < sy; ++y) {
+         for (int32 x = 0; x < sx; ++x) {
+-            EntityBreakableWall *tile = CREATE_ENTITY(BreakableWall, INT_TO_VOID(BREAKWALL_TILE_DYNAMIC), tx, ty);
++            EntityBreakableWall *tile = Desktop_TerrainDebris(self, INT_TO_VOID(BREAKWALL_TILE_DYNAMIC), tx, ty);
+             tile->targetLayer         = self->targetLayer;
+             tile->tileInfo            = *tiles;
+             tile->drawGroup           = self->drawGroup;
 diff --git a/SonicMania/Objects/Common/Decoration.c b/SonicMania/Objects/Common/Decoration.c
-index 3d112ab..afc6cf1 100644
+index 3d112ab6..afc6cf10 100644
 --- a/SonicMania/Objects/Common/Decoration.c
 +++ b/SonicMania/Objects/Common/Decoration.c
 @@ -6,12 +6,14 @@
@@ -235,8 +1035,46 @@ index 3d112ab..afc6cf1 100644
  
      RSDK.ProcessAnimation(&self->animator);
  
+diff --git a/SonicMania/Objects/Common/ForceSpin.c b/SonicMania/Objects/Common/ForceSpin.c
+index 54796c38..7d478056 100644
+--- a/SonicMania/Objects/Common/ForceSpin.c
++++ b/SonicMania/Objects/Common/ForceSpin.c
+@@ -6,12 +6,14 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectForceSpin *ForceSpin;
+ 
+ void ForceSpin_Update(void)
+ {
+     RSDK_THIS(ForceSpin);
++    if (Desktop_LevelObjectSuspended(self)) return;
+ 
+     foreach_active(Player, player)
+     {
+diff --git a/SonicMania/Objects/Common/ForceUnstick.c b/SonicMania/Objects/Common/ForceUnstick.c
+index 810f996b..c8f1155c 100644
+--- a/SonicMania/Objects/Common/ForceUnstick.c
++++ b/SonicMania/Objects/Common/ForceUnstick.c
+@@ -6,12 +6,14 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectForceUnstick *ForceUnstick;
+ 
+ void ForceUnstick_Update(void)
+ {
+     RSDK_THIS(ForceUnstick);
++    if (Desktop_LevelObjectSuspended(self)) return;
+ 
+     foreach_active(Player, player)
+     {
 diff --git a/SonicMania/Objects/Common/GenericTrigger.c b/SonicMania/Objects/Common/GenericTrigger.c
-index f857ce1..d7a9cd0 100644
+index f857ce1f..d7a9cd00 100644
 --- a/SonicMania/Objects/Common/GenericTrigger.c
 +++ b/SonicMania/Objects/Common/GenericTrigger.c
 @@ -6,6 +6,7 @@
@@ -257,7 +1095,7 @@ index f857ce1..d7a9cd0 100644
              StateMachine_Run(GenericTrigger->callbacks[self->triggerID]);
          }
 diff --git a/SonicMania/Objects/Common/ParallaxSprite.c b/SonicMania/Objects/Common/ParallaxSprite.c
-index 42a2a1a..2e5e9f1 100644
+index 42a2a1aa..2e5e9f1d 100644
 --- a/SonicMania/Objects/Common/ParallaxSprite.c
 +++ b/SonicMania/Objects/Common/ParallaxSprite.c
 @@ -6,6 +6,8 @@
@@ -296,10 +1134,10 @@ index 42a2a1a..2e5e9f1 100644
  }
  
 diff --git a/SonicMania/Objects/Common/Platform.c b/SonicMania/Objects/Common/Platform.c
-index 5b724a6..6306eff 100644
+index 5b724a6d..60cc746b 100644
 --- a/SonicMania/Objects/Common/Platform.c
 +++ b/SonicMania/Objects/Common/Platform.c
-@@ -6,12 +6,14 @@
+@@ -6,12 +6,15 @@
  // ---------------------------------------------------------------------
  
  #include "Game.h"
@@ -311,10 +1149,27 @@ index 5b724a6..6306eff 100644
  {
      RSDK_THIS(Platform);
 +    if (Desktop_ItemHeld(self)) { if (self->type == PLATFORM_LINEAR) --self->rotation; return; }
++    int desktopSavedFrames=Desktop_CPZPlatformBegin(self);
  
  #if MANIA_USE_PLUS
      if (Zone->teleportActionActive) {
-@@ -603,7 +605,7 @@ void Platform_State_DoorSlide(void)
+@@ -92,6 +95,7 @@ void Platform_Update(void)
+         if (self->animator.frameDuration)
+             RSDK.ProcessAnimation(&self->animator);
+     }
++    Desktop_CPZPlatformEnd(desktopSavedFrames);
+ }
+ 
+ void Platform_LateUpdate(void) {}
+@@ -150,6 +154,7 @@ void Platform_Draw(void)
+ void Platform_Create(void *data)
+ {
+     RSDK_THIS(Platform);
++    Desktop_CPZObjectCreated(self);
+ 
+     self->amplitude.x >>= 10;
+     self->amplitude.y >>= 10;
+@@ -603,7 +608,7 @@ void Platform_State_DoorSlide(void)
      bool32 activated = false;
      foreach_active(Player, player)
      {
@@ -323,7 +1178,7 @@ index 5b724a6..6306eff 100644
              Vector2 pivotPos = player->position;
              Zone_RotateOnPivot(&pivotPos, &self->centerPos, ((self->angle & 0xFF) + 0x80) & 0xFF);
  
-@@ -1971,7 +1973,7 @@ void Platform_HandleStood(EntityPlatform *self, EntityPlayer *player, int32 play
+@@ -1971,7 +1976,7 @@ void Platform_HandleStood(EntityPlatform *self, EntityPlayer *player, int32 play
      bool32 isStood = ((1 << playerID) & stoodPlayers) != 0;
      isStood &= stoodPlayers != 0xFF;
  
@@ -332,7 +1187,7 @@ index 5b724a6..6306eff 100644
  #if MANIA_USE_PLUS
          if (player->characterID == ID_MIGHTY && player->state == Player_State_MightyHammerDrop)
              self->timer = 1;
-@@ -1997,7 +1999,7 @@ void Platform_HandleStood(EntityPlatform *self, EntityPlayer *player, int32 play
+@@ -1997,7 +2002,7 @@ void Platform_HandleStood(EntityPlatform *self, EntityPlayer *player, int32 play
  }
  void Platform_HandleStood_Tiles(EntityPlatform *self, EntityPlayer *player, int32 playerID)
  {
@@ -341,7 +1196,7 @@ index 5b724a6..6306eff 100644
          self->stood = true;
          if (self->state == Platform_State_Fall && !self->timer) {
  #if MANIA_USE_PLUS
-@@ -2030,7 +2032,7 @@ void Platform_HandleStood_Hold(EntityPlatform *self, EntityPlayer *player, int32
+@@ -2030,7 +2035,7 @@ void Platform_HandleStood_Hold(EntityPlatform *self, EntityPlayer *player, int32
  
          player->animator.speed = 64;
          player->direction      = FLIP_X;
@@ -350,7 +1205,7 @@ index 5b724a6..6306eff 100644
              self->stood = true;
          }
      }
-@@ -2110,7 +2112,7 @@ void Platform_HandleStood_Sticky(EntityPlatform *self, EntityPlayer *player, int
+@@ -2110,7 +2115,7 @@ void Platform_HandleStood_Sticky(EntityPlatform *self, EntityPlayer *player, int
          }
  
          player->tileCollisions = TILECOLLISION_NONE;
@@ -359,8 +1214,27 @@ index 5b724a6..6306eff 100644
              self->stood = true;
              if (self->state == Platform_State_Fall && !self->timer) {
  #if MANIA_USE_PLUS
+diff --git a/SonicMania/Objects/Common/SpinBooster.c b/SonicMania/Objects/Common/SpinBooster.c
+index d5e0708a..7b886606 100644
+--- a/SonicMania/Objects/Common/SpinBooster.c
++++ b/SonicMania/Objects/Common/SpinBooster.c
+@@ -6,12 +6,14 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectSpinBooster *SpinBooster;
+ 
+ void SpinBooster_Update(void)
+ {
+     RSDK_THIS(SpinBooster);
++    if (Desktop_LevelObjectSuspended(self)) return;
+ 
+     int32 negAngle = -self->angle & 0xFF;
+ 
 diff --git a/SonicMania/Objects/Common/TilePlatform.c b/SonicMania/Objects/Common/TilePlatform.c
-index 1cc4fc7..4c65b10 100644
+index 1cc4fc76..4c65b10a 100644
 --- a/SonicMania/Objects/Common/TilePlatform.c
 +++ b/SonicMania/Objects/Common/TilePlatform.c
 @@ -6,10 +6,11 @@
@@ -385,7 +1259,7 @@ index 1cc4fc7..4c65b10 100644
  }
  
 diff --git a/SonicMania/Objects/Common/Water.c b/SonicMania/Objects/Common/Water.c
-index f3a8f50..5eaf5be 100644
+index f3a8f50d..5eaf5bed 100644
 --- a/SonicMania/Objects/Common/Water.c
 +++ b/SonicMania/Objects/Common/Water.c
 @@ -6,6 +6,7 @@
@@ -513,214 +1387,8 @@ index f3a8f50..5eaf5be 100644
                  if (abs(self->position.x - player->position.x) < self->updateRange.x) {
                      if (abs(self->position.y - player->position.y) < self->updateRange.y) {
                          activated = true;
-diff --git a/SonicMania/Objects/CPZ/AmoebaDroid.c b/SonicMania/Objects/CPZ/AmoebaDroid.c
-index c42a343..9b61f3a 100644
---- a/SonicMania/Objects/CPZ/AmoebaDroid.c
-+++ b/SonicMania/Objects/CPZ/AmoebaDroid.c
-@@ -6,13 +6,14 @@
- // ---------------------------------------------------------------------
- 
- #include "Game.h"
-+#include "Desktop.h"
- 
- ObjectAmoebaDroid *AmoebaDroid;
- 
- void AmoebaDroid_Update(void)
- {
-     RSDK_THIS(AmoebaDroid);
--
-+    if (Desktop_AmoebaDroidUpdate(self)) return;
-     StateMachine_Run(self->state);
- }
- 
-@@ -23,6 +24,7 @@ void AmoebaDroid_StaticUpdate(void) {}
- void AmoebaDroid_Draw(void)
- {
-     RSDK_THIS(AmoebaDroid);
-+    if (Desktop_Enabled()) Desktop_BossPalette(1);
- 
-     if (self->stateDraw) {
-         StateMachine_Run(self->stateDraw);
-@@ -30,6 +32,7 @@ void AmoebaDroid_Draw(void)
-     else {
-         RSDK.DrawSprite(&self->animator, NULL, false);
-     }
-+    if (Desktop_Enabled()) Desktop_BossPalette(0);
- }
- 
- void AmoebaDroid_Create(void *data)
-@@ -508,7 +511,7 @@ void AmoebaDroid_State_BounceAttack(void)
-     self->velocity.y += 0x2000;
-     self->position.y += self->velocity.y;
- 
--    EntityPlayer *player1 = RSDK_GET_ENTITY(SLOT_PLAYER1, Player);
-+    EntityPlayer *player1 = Desktop_Enabled() ? Desktop_AttackTarget((Entity *)self) : RSDK_GET_ENTITY(SLOT_PLAYER1, Player);
-     if (self->position.x < player1->position.x)
-         self->position.x = self->position.x + 0x10000;
-     else if (self->position.x > player1->position.x)
-diff --git a/SonicMania/Objects/CPZ/ChemicalPool.c b/SonicMania/Objects/CPZ/ChemicalPool.c
-index 3e529a8..22f0ae8 100644
---- a/SonicMania/Objects/CPZ/ChemicalPool.c
-+++ b/SonicMania/Objects/CPZ/ChemicalPool.c
-@@ -6,6 +6,7 @@
- // ---------------------------------------------------------------------
- 
- #include "Game.h"
-+#include "Desktop.h"
- 
- ObjectChemicalPool *ChemicalPool;
- 
-@@ -28,6 +29,7 @@ void ChemicalPool_StaticUpdate(void) {}
- void ChemicalPool_Draw(void)
- {
-     RSDK_THIS(ChemicalPool);
-+    if (Desktop_ChemicalPoolDraw(self)) return;
- 
-     RSDKScreenInfo *screen = &ScreenInfo[SceneInfo->currentScreenID];
- 
-diff --git a/SonicMania/Objects/CPZ/CPZBoss.c b/SonicMania/Objects/CPZ/CPZBoss.c
-index 8168061..e82b398 100644
---- a/SonicMania/Objects/CPZ/CPZBoss.c
-+++ b/SonicMania/Objects/CPZ/CPZBoss.c
-@@ -6,6 +6,7 @@
- // ---------------------------------------------------------------------
- 
- #include "Game.h"
-+#include "Desktop.h"
- #include <time.h>
- 
- ObjectCPZBoss *CPZBoss;
-@@ -13,6 +14,7 @@ ObjectCPZBoss *CPZBoss;
- void CPZBoss_Update(void)
- {
-     RSDK_THIS(CPZBoss);
-+    if (Desktop_CPZBossUpdate(self)) return;
- 
-     StateMachine_Run(self->state);
- }
-@@ -24,10 +26,14 @@ void CPZBoss_StaticUpdate(void) {}
- void CPZBoss_Draw(void)
- {
-     RSDK_THIS(CPZBoss);
-+    Desktop_BossPalette(1);
- 
--    RSDK.DrawSprite(&self->characterAnimator, NULL, false);
-+    int oldInk=self->inkEffect,oldAlpha=self->alpha,fade=Desktop_PuyoCharacterFade(self);if(fade<255){self->inkEffect=INK_ALPHA;self->alpha=fade;}
-+    if(fade>0)RSDK.DrawSprite(&self->characterAnimator, NULL, false);
-+    self->inkEffect=oldInk;self->alpha=oldAlpha;
-     RSDK.DrawSprite(&self->enterAnimator, &self->startPos, false);
-     RSDK.DrawSprite(&self->panelAnimator, &self->startPos, false);
-+    Desktop_BossPalette(0);
- }
- 
- void CPZBoss_Create(void *data)
-@@ -106,6 +112,7 @@ void CPZBoss_Explode_Player(void)
- 
- bool32 CPZBoss_CheckMatchReset(void)
- {
-+    if (Desktop_PuyoActive()) return false;
-     RSDK_THIS(CPZBoss);
- 
-     if (!RSDK.CheckOnScreen(self, NULL)) {
-@@ -278,8 +285,7 @@ void CPZBoss_State_SetupMatch(void)
-         self->direction = FLIP_NONE;
-         RSDK.SetSpriteAnimation(CPZBoss->playerFrames, 2, &self->characterAnimator, false, 0);
-         self->state = CPZBoss_State_HandleMatch_Player;
--        RSDK.SetDrawGroupProperties(Zone->objectDrawGroup[1], false, CPZBoss_DrawHook_SetupPuyoHUD);
--        RSDK.SetDrawGroupProperties(Zone->objectDrawGroup[1] + 1, false, CPZBoss_DrawHook_RemovePuyoHUD);
-+        if (!Desktop_Enabled()) { RSDK.SetDrawGroupProperties(Zone->objectDrawGroup[1], false, CPZBoss_DrawHook_SetupPuyoHUD); RSDK.SetDrawGroupProperties(Zone->objectDrawGroup[1] + 1, false, CPZBoss_DrawHook_RemovePuyoHUD); }
-     }
- }
- 
-diff --git a/SonicMania/Objects/CPZ/DNARiser.c b/SonicMania/Objects/CPZ/DNARiser.c
-index 657e8c5..f8c81fc 100644
---- a/SonicMania/Objects/CPZ/DNARiser.c
-+++ b/SonicMania/Objects/CPZ/DNARiser.c
-@@ -6,6 +6,7 @@
- // ---------------------------------------------------------------------
- 
- #include "Game.h"
-+#include "Desktop.h"
- 
- ObjectDNARiser *DNARiser;
- 
-@@ -190,7 +191,7 @@ void DNARiser_State_HandleInteractions(void)
-                 player->position.y = self->position.y;
-                 player->velocity.x = 0;
-                 player->velocity.y = 0;
--                if (!player->sidekick) {
-+                if ((!player->sidekick || Desktop_IsControlled(player))) {
-                     self->risePos = 0;
-                     self->active  = ACTIVE_NORMAL;
-                     self->state   = DNARiser_State_HelixRise;
-diff --git a/SonicMania/Objects/CPZ/Grabber.c b/SonicMania/Objects/CPZ/Grabber.c
-index 37999bf..a649947 100644
---- a/SonicMania/Objects/CPZ/Grabber.c
-+++ b/SonicMania/Objects/CPZ/Grabber.c
-@@ -6,12 +6,14 @@
- // ---------------------------------------------------------------------
- 
- #include "Game.h"
-+#include "Desktop.h"
- 
- ObjectGrabber *Grabber;
- 
- void Grabber_Update(void)
- {
-     RSDK_THIS(Grabber);
-+    if (Desktop_ItemHeld(self)) return;
- 
-     StateMachine_Run(self->state);
- }
-diff --git a/SonicMania/Objects/CPZ/SpeedBooster.c b/SonicMania/Objects/CPZ/SpeedBooster.c
-index 39219e8..283b08a 100644
---- a/SonicMania/Objects/CPZ/SpeedBooster.c
-+++ b/SonicMania/Objects/CPZ/SpeedBooster.c
-@@ -6,12 +6,15 @@
- // ---------------------------------------------------------------------
- 
- #include "Game.h"
-+#include "Desktop.h"
- 
- ObjectSpeedBooster *SpeedBooster;
- 
- void SpeedBooster_Update(void)
- {
-     RSDK_THIS(SpeedBooster);
-+    if(Desktop_ItemHeld(self))return;
-+    if(Desktop_SpeedBoosterUpdate(self))return;
- 
-     StateMachine_Run(self->state);
- 
-@@ -28,6 +31,7 @@ void SpeedBooster_StaticUpdate(void) {}
- void SpeedBooster_Draw(void)
- {
-     RSDK_THIS(SpeedBooster);
-+    if(Desktop_Enabled())self->animator.rotationStyle=ROTSTYLE_FULL;
- 
-     RSDK.DrawSprite(&self->animator, &self->drawPos, false);
- }
-diff --git a/SonicMania/Objects/CPZ/Spiny.c b/SonicMania/Objects/CPZ/Spiny.c
-index 474d5b8..31cc16b 100644
---- a/SonicMania/Objects/CPZ/Spiny.c
-+++ b/SonicMania/Objects/CPZ/Spiny.c
-@@ -6,12 +6,14 @@
- // ---------------------------------------------------------------------
- 
- #include "Game.h"
-+#include "Desktop.h"
- 
- ObjectSpiny *Spiny;
- 
- void Spiny_Update(void)
- {
-     RSDK_THIS(Spiny);
-+    if (Desktop_ItemHeld(self)) return;
- 
-     StateMachine_Run(self->state);
- }
 diff --git a/SonicMania/Objects/Cutscene/ChaosEmerald.c b/SonicMania/Objects/Cutscene/ChaosEmerald.c
-index ef3b3c2..e0729ac 100644
+index ef3b3c2c..e0729ac6 100644
 --- a/SonicMania/Objects/Cutscene/ChaosEmerald.c
 +++ b/SonicMania/Objects/Cutscene/ChaosEmerald.c
 @@ -6,11 +6,13 @@
@@ -738,7 +1406,7 @@ index ef3b3c2..e0729ac 100644
  
      StateMachine_Run(self->state);
 diff --git a/SonicMania/Objects/ERZ/ERZStart.c b/SonicMania/Objects/ERZ/ERZStart.c
-index f077499..e88b19a 100644
+index f0774990..e88b19a4 100644
 --- a/SonicMania/Objects/ERZ/ERZStart.c
 +++ b/SonicMania/Objects/ERZ/ERZStart.c
 @@ -6,6 +6,7 @@
@@ -777,7 +1445,7 @@ index f077499..e88b19a 100644
      if (entity->characterID == ID_KNUCKLES) {
          RSDK.SetSpriteAnimation(entity->aniFrames, ANI_GLIDE, &entity->animator, false, 6);
 diff --git a/SonicMania/Objects/ERZ/KleptoMobile.c b/SonicMania/Objects/ERZ/KleptoMobile.c
-index 7f4fb00..ef2c258 100644
+index 7f4fb00d..ef2c2582 100644
 --- a/SonicMania/Objects/ERZ/KleptoMobile.c
 +++ b/SonicMania/Objects/ERZ/KleptoMobile.c
 @@ -6,12 +6,14 @@
@@ -900,8 +1568,37 @@ index 7f4fb00..ef2c258 100644
          if (!PhantomKing->defeated) {
              KleptoMobile_SwitchToKing();
              self->state = StateMachine_None;
+diff --git a/SonicMania/Objects/ERZ/PKingAttack.c b/SonicMania/Objects/ERZ/PKingAttack.c
+index ef20b946..2f44686e 100644
+--- a/SonicMania/Objects/ERZ/PKingAttack.c
++++ b/SonicMania/Objects/ERZ/PKingAttack.c
+@@ -6,6 +6,7 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectPKingAttack *PKingAttack;
+ 
+@@ -15,6 +16,7 @@ ObjectPKingAttack *PKingAttack;
+ 
+ void PKingAttack_Update(void)
+ {
++    if (Desktop_ERZHeld()) return;
+     RSDK_THIS(PKingAttack);
+ 
+     StateMachine_Run(self->state);
+@@ -28,7 +30,7 @@ void PKingAttack_Draw(void)
+ {
+     RSDK_THIS(PKingAttack);
+ 
+-    if (self->type == PKINGATTACK_LAUNCHED)
++    if (self->type == PKINGATTACK_LAUNCHED && !Desktop_ERZCircle(self->position.x,self->position.y,0x20))
+         RSDK.DrawCircle(self->position.x, self->position.y, 0x20, 0x00, 0xFF, INK_TINT, false);
+ 
+     RSDK.DrawSprite(&self->animator, NULL, false);
 diff --git a/SonicMania/Objects/ERZ/PhantomEgg.c b/SonicMania/Objects/ERZ/PhantomEgg.c
-index b0fdef7..32a5bae 100644
+index b0fdef76..32a5bae6 100644
 --- a/SonicMania/Objects/ERZ/PhantomEgg.c
 +++ b/SonicMania/Objects/ERZ/PhantomEgg.c
 @@ -6,12 +6,14 @@
@@ -1008,7 +1705,7 @@ index b0fdef7..32a5bae 100644
  
          self->drawGroup = Zone->objectDrawGroup[0] + 1;
 diff --git a/SonicMania/Objects/ERZ/PhantomGunner.c b/SonicMania/Objects/ERZ/PhantomGunner.c
-index d21e4b2..e85ca1a 100644
+index d21e4b2a..e85ca1a3 100644
 --- a/SonicMania/Objects/ERZ/PhantomGunner.c
 +++ b/SonicMania/Objects/ERZ/PhantomGunner.c
 @@ -6,12 +6,14 @@
@@ -1043,7 +1740,7 @@ index d21e4b2..e85ca1a 100644
  
  void PhantomGunner_Create(void *data)
 diff --git a/SonicMania/Objects/ERZ/PhantomHand.c b/SonicMania/Objects/ERZ/PhantomHand.c
-index 29a5b7b..4531c92 100644
+index 29a5b7bd..4531c921 100644
 --- a/SonicMania/Objects/ERZ/PhantomHand.c
 +++ b/SonicMania/Objects/ERZ/PhantomHand.c
 @@ -6,12 +6,14 @@
@@ -1099,7 +1796,7 @@ index 29a5b7b..4531c92 100644
  
              RSDK.SetSpriteAnimation(player->aniFrames, ANI_JUMP, &player->animator, false, 0);
 diff --git a/SonicMania/Objects/ERZ/PhantomKing.c b/SonicMania/Objects/ERZ/PhantomKing.c
-index f118e01..6c86524 100644
+index f118e01e..6c86524c 100644
 --- a/SonicMania/Objects/ERZ/PhantomKing.c
 +++ b/SonicMania/Objects/ERZ/PhantomKing.c
 @@ -6,12 +6,14 @@
@@ -1183,7 +1880,7 @@ index f118e01..6c86524 100644
              {
                  outro->active = ACTIVE_NORMAL;
 diff --git a/SonicMania/Objects/ERZ/PhantomMissile.c b/SonicMania/Objects/ERZ/PhantomMissile.c
-index 3411da9..2beafda 100644
+index 3411da9c..2beafda6 100644
 --- a/SonicMania/Objects/ERZ/PhantomMissile.c
 +++ b/SonicMania/Objects/ERZ/PhantomMissile.c
 @@ -6,6 +6,7 @@
@@ -1227,7 +1924,7 @@ index 3411da9..2beafda 100644
      int32 distance = 0x7FFFFFFF;
  
 diff --git a/SonicMania/Objects/ERZ/PhantomMystic.c b/SonicMania/Objects/ERZ/PhantomMystic.c
-index 814b6ad..0d5aae1 100644
+index 814b6ad0..0d5aae1e 100644
 --- a/SonicMania/Objects/ERZ/PhantomMystic.c
 +++ b/SonicMania/Objects/ERZ/PhantomMystic.c
 @@ -6,12 +6,14 @@
@@ -1262,7 +1959,7 @@ index 814b6ad..0d5aae1 100644
  
  void PhantomMystic_Create(void *data)
 diff --git a/SonicMania/Objects/ERZ/PhantomRider.c b/SonicMania/Objects/ERZ/PhantomRider.c
-index 4be684e..d18110a 100644
+index 4be684e4..d18110a8 100644
 --- a/SonicMania/Objects/ERZ/PhantomRider.c
 +++ b/SonicMania/Objects/ERZ/PhantomRider.c
 @@ -6,12 +6,14 @@
@@ -1379,7 +2076,7 @@ index 4be684e..d18110a 100644
  
      EntityCamera *camera = RSDK_GET_ENTITY(SLOT_CAMERA1, Camera);
 diff --git a/SonicMania/Objects/ERZ/PhantomRuby.c b/SonicMania/Objects/ERZ/PhantomRuby.c
-index 692a1e0..e24ae99 100644
+index 692a1e0c..e24ae99d 100644
 --- a/SonicMania/Objects/ERZ/PhantomRuby.c
 +++ b/SonicMania/Objects/ERZ/PhantomRuby.c
 @@ -6,11 +6,13 @@
@@ -1411,7 +2108,7 @@ index 692a1e0..e24ae99 100644
      RSDK.DrawSprite(&self->rubyAnimator, NULL, false);
  
 diff --git a/SonicMania/Objects/ERZ/PhantomShield.c b/SonicMania/Objects/ERZ/PhantomShield.c
-index 7d9cdaf..4cdede8 100644
+index 7d9cdaf1..4cdede8d 100644
 --- a/SonicMania/Objects/ERZ/PhantomShield.c
 +++ b/SonicMania/Objects/ERZ/PhantomShield.c
 @@ -6,12 +6,14 @@
@@ -1446,7 +2143,7 @@ index 7d9cdaf..4cdede8 100644
  
  void PhantomShield_Create(void *data)
 diff --git a/SonicMania/Objects/ERZ/PhantomShinobi.c b/SonicMania/Objects/ERZ/PhantomShinobi.c
-index 8ad1cd2..f6d22be 100644
+index 8ad1cd28..f6d22bec 100644
 --- a/SonicMania/Objects/ERZ/PhantomShinobi.c
 +++ b/SonicMania/Objects/ERZ/PhantomShinobi.c
 @@ -6,12 +6,14 @@
@@ -1510,37 +2207,8 @@ index 8ad1cd2..f6d22be 100644
  }
  
  void PhantomShinobi_ResetStates(void)
-diff --git a/SonicMania/Objects/ERZ/PKingAttack.c b/SonicMania/Objects/ERZ/PKingAttack.c
-index ef20b94..2f44686 100644
---- a/SonicMania/Objects/ERZ/PKingAttack.c
-+++ b/SonicMania/Objects/ERZ/PKingAttack.c
-@@ -6,6 +6,7 @@
- // ---------------------------------------------------------------------
- 
- #include "Game.h"
-+#include "Desktop.h"
- 
- ObjectPKingAttack *PKingAttack;
- 
-@@ -15,6 +16,7 @@ ObjectPKingAttack *PKingAttack;
- 
- void PKingAttack_Update(void)
- {
-+    if (Desktop_ERZHeld()) return;
-     RSDK_THIS(PKingAttack);
- 
-     StateMachine_Run(self->state);
-@@ -28,7 +30,7 @@ void PKingAttack_Draw(void)
- {
-     RSDK_THIS(PKingAttack);
- 
--    if (self->type == PKINGATTACK_LAUNCHED)
-+    if (self->type == PKINGATTACK_LAUNCHED && !Desktop_ERZCircle(self->position.x,self->position.y,0x20))
-         RSDK.DrawCircle(self->position.x, self->position.y, 0x20, 0x00, 0xFF, INK_TINT, false);
- 
-     RSDK.DrawSprite(&self->animator, NULL, false);
 diff --git a/SonicMania/Objects/ERZ/RingField.c b/SonicMania/Objects/ERZ/RingField.c
-index 4ff45e2..99f492f 100644
+index 4ff45e2a..99f492fa 100644
 --- a/SonicMania/Objects/ERZ/RingField.c
 +++ b/SonicMania/Objects/ERZ/RingField.c
 @@ -6,6 +6,7 @@
@@ -1576,7 +2244,7 @@ index 4ff45e2..99f492f 100644
      int32 x    = 0;
      int32 y    = 0;
 diff --git a/SonicMania/Objects/FBZ/BigSqueeze.c b/SonicMania/Objects/FBZ/BigSqueeze.c
-index 9e50838..0bdeb80 100644
+index 9e508385..0bdeb806 100644
 --- a/SonicMania/Objects/FBZ/BigSqueeze.c
 +++ b/SonicMania/Objects/FBZ/BigSqueeze.c
 @@ -6,12 +6,14 @@
@@ -1619,7 +2287,7 @@ index 9e50838..0bdeb80 100644
  
  void BigSqueeze_StateManager_SetupIntro(void)
 diff --git a/SonicMania/Objects/FBZ/Blaster.c b/SonicMania/Objects/FBZ/Blaster.c
-index 7c186a0..0cf7058 100644
+index 7c186a0a..0cf70580 100644
 --- a/SonicMania/Objects/FBZ/Blaster.c
 +++ b/SonicMania/Objects/FBZ/Blaster.c
 @@ -6,12 +6,14 @@
@@ -1638,7 +2306,7 @@ index 7c186a0..0cf7058 100644
      StateMachine_Run(self->state);
  }
 diff --git a/SonicMania/Objects/FBZ/FBZSinkTrash.c b/SonicMania/Objects/FBZ/FBZSinkTrash.c
-index c195d45..faac184 100644
+index c195d45e..faac1846 100644
 --- a/SonicMania/Objects/FBZ/FBZSinkTrash.c
 +++ b/SonicMania/Objects/FBZ/FBZSinkTrash.c
 @@ -6,6 +6,7 @@
@@ -1663,7 +2331,7 @@ index c195d45..faac184 100644
          self->updateRange.x = self->size.x >> 1;
          self->updateRange.y = (self->size.y >> 1) + 0x400000;
 diff --git a/SonicMania/Objects/FBZ/SpiderMobile.c b/SonicMania/Objects/FBZ/SpiderMobile.c
-index 2b4a4ee..21459df 100644
+index 2b4a4ee2..21459dff 100644
 --- a/SonicMania/Objects/FBZ/SpiderMobile.c
 +++ b/SonicMania/Objects/FBZ/SpiderMobile.c
 @@ -6,12 +6,14 @@
@@ -1751,7 +2419,7 @@ index 2b4a4ee..21459df 100644
          self->visible             = false;
          self->state               = SpiderMobile_StateBody_MovePlatformToEnd;
 diff --git a/SonicMania/Objects/FBZ/Technosqueek.c b/SonicMania/Objects/FBZ/Technosqueek.c
-index 01d9e0c..9eee452 100644
+index 01d9e0c5..9eee4522 100644
 --- a/SonicMania/Objects/FBZ/Technosqueek.c
 +++ b/SonicMania/Objects/FBZ/Technosqueek.c
 @@ -6,12 +6,14 @@
@@ -1812,7 +2480,7 @@ index 01d9e0c..9eee452 100644
                          self->targetVel    = -self->targetVel;
                          self->acceleration = -self->acceleration;
 diff --git a/SonicMania/Objects/FBZ/TetherBall.c b/SonicMania/Objects/FBZ/TetherBall.c
-index 33c4294..717349f 100644
+index 33c42949..717349f3 100644
 --- a/SonicMania/Objects/FBZ/TetherBall.c
 +++ b/SonicMania/Objects/FBZ/TetherBall.c
 @@ -6,6 +6,7 @@
@@ -1833,7 +2501,7 @@ index 33c4294..717349f 100644
                  switch ((self->angle >> 8) & 3) {
                      case 0:
 diff --git a/SonicMania/Objects/FBZ/WarpDoor.c b/SonicMania/Objects/FBZ/WarpDoor.c
-index 0a7e26b..495d8a8 100644
+index 0a7e26b1..495d8a81 100644
 --- a/SonicMania/Objects/FBZ/WarpDoor.c
 +++ b/SonicMania/Objects/FBZ/WarpDoor.c
 @@ -6,6 +6,7 @@
@@ -1854,7 +2522,7 @@ index 0a7e26b..495d8a8 100644
                                  if (self->effect == TMZ2_WARPDOOR_EFFECT_MIST) {
                                      int32 sfx     = RSDK.Rand(0, 6);
 diff --git a/SonicMania/Objects/GHZ/Batbrain.c b/SonicMania/Objects/GHZ/Batbrain.c
-index 765f6e1..5798d24 100644
+index 765f6e1d..5798d246 100644
 --- a/SonicMania/Objects/GHZ/Batbrain.c
 +++ b/SonicMania/Objects/GHZ/Batbrain.c
 @@ -6,12 +6,14 @@
@@ -1873,7 +2541,7 @@ index 765f6e1..5798d24 100644
  }
  
 diff --git a/SonicMania/Objects/GHZ/Bridge.c b/SonicMania/Objects/GHZ/Bridge.c
-index b38307b..aca3a62 100644
+index b38307b9..aca3a623 100644
 --- a/SonicMania/Objects/GHZ/Bridge.c
 +++ b/SonicMania/Objects/GHZ/Bridge.c
 @@ -6,12 +6,14 @@
@@ -1892,7 +2560,7 @@ index b38307b..aca3a62 100644
      if (self->stoodEntityCount) {
          if (self->timer < 0x80)
 diff --git a/SonicMania/Objects/GHZ/BuzzBomber.c b/SonicMania/Objects/GHZ/BuzzBomber.c
-index 0683beb..560bbd2 100644
+index 0683beb1..560bbd2e 100644
 --- a/SonicMania/Objects/GHZ/BuzzBomber.c
 +++ b/SonicMania/Objects/GHZ/BuzzBomber.c
 @@ -6,12 +6,14 @@
@@ -1911,7 +2579,7 @@ index 0683beb..560bbd2 100644
  }
  
 diff --git a/SonicMania/Objects/GHZ/CheckerBall.c b/SonicMania/Objects/GHZ/CheckerBall.c
-index f6adb94..2a1444f 100644
+index f6adb942..2a1444f4 100644
 --- a/SonicMania/Objects/GHZ/CheckerBall.c
 +++ b/SonicMania/Objects/GHZ/CheckerBall.c
 @@ -6,17 +6,20 @@
@@ -1937,7 +2605,7 @@ index f6adb94..2a1444f 100644
      CheckerBall_HandlePlayerInteractions();
      self->roundedPos.x = self->position.x & 0xFFFF0000;
 diff --git a/SonicMania/Objects/GHZ/Chopper.c b/SonicMania/Objects/GHZ/Chopper.c
-index 093fea7..ee82b68 100644
+index 093fea76..ee82b68c 100644
 --- a/SonicMania/Objects/GHZ/Chopper.c
 +++ b/SonicMania/Objects/GHZ/Chopper.c
 @@ -6,12 +6,14 @@
@@ -1956,7 +2624,7 @@ index 093fea7..ee82b68 100644
  }
  
 diff --git a/SonicMania/Objects/GHZ/Crabmeat.c b/SonicMania/Objects/GHZ/Crabmeat.c
-index 0941ba2..0362304 100644
+index 0941ba2f..03623049 100644
 --- a/SonicMania/Objects/GHZ/Crabmeat.c
 +++ b/SonicMania/Objects/GHZ/Crabmeat.c
 @@ -6,12 +6,14 @@
@@ -1975,7 +2643,7 @@ index 0941ba2..0362304 100644
  }
  
 diff --git a/SonicMania/Objects/GHZ/DDWrecker.c b/SonicMania/Objects/GHZ/DDWrecker.c
-index d22cf7e..9b9972f 100644
+index d22cf7e1..9b9972fc 100644
 --- a/SonicMania/Objects/GHZ/DDWrecker.c
 +++ b/SonicMania/Objects/GHZ/DDWrecker.c
 @@ -6,12 +6,14 @@
@@ -2011,7 +2679,7 @@ index d22cf7e..9b9972f 100644
          self->stateBall = StateMachine_None;
          self->timer     = 0;
 diff --git a/SonicMania/Objects/GHZ/DERobot.c b/SonicMania/Objects/GHZ/DERobot.c
-index 275932b..38c5d9f 100644
+index 275932bf..38c5d9f9 100644
 --- a/SonicMania/Objects/GHZ/DERobot.c
 +++ b/SonicMania/Objects/GHZ/DERobot.c
 @@ -6,12 +6,14 @@
@@ -2111,7 +2779,7 @@ index 275932b..38c5d9f 100644
          RSDK.PlaySfx(DERobot->sfxTargeting, false, 0xFF);
      }
 diff --git a/SonicMania/Objects/GHZ/GHZSetup.c b/SonicMania/Objects/GHZ/GHZSetup.c
-index 00e9458..31ac8eb 100644
+index 00e94587..31ac8eb6 100644
 --- a/SonicMania/Objects/GHZ/GHZSetup.c
 +++ b/SonicMania/Objects/GHZ/GHZSetup.c
 @@ -6,6 +6,7 @@
@@ -2123,7 +2791,7 @@ index 00e9458..31ac8eb 100644
  ObjectGHZSetup *GHZSetup;
  
 diff --git a/SonicMania/Objects/GHZ/Motobug.c b/SonicMania/Objects/GHZ/Motobug.c
-index a841aeb..158f932 100644
+index a841aebe..158f932b 100644
 --- a/SonicMania/Objects/GHZ/Motobug.c
 +++ b/SonicMania/Objects/GHZ/Motobug.c
 @@ -6,12 +6,14 @@
@@ -2142,7 +2810,7 @@ index a841aeb..158f932 100644
  }
  
 diff --git a/SonicMania/Objects/GHZ/Newtron.c b/SonicMania/Objects/GHZ/Newtron.c
-index 3f26c91..001c3ff 100644
+index 3f26c91c..001c3ff9 100644
 --- a/SonicMania/Objects/GHZ/Newtron.c
 +++ b/SonicMania/Objects/GHZ/Newtron.c
 @@ -6,12 +6,14 @@
@@ -2160,8 +2828,45 @@ index 3f26c91..001c3ff 100644
      StateMachine_Run(self->state);
  }
  
+diff --git a/SonicMania/Objects/GHZ/SpikeLog.c b/SonicMania/Objects/GHZ/SpikeLog.c
+index 089c16b0..5d94b233 100644
+--- a/SonicMania/Objects/GHZ/SpikeLog.c
++++ b/SonicMania/Objects/GHZ/SpikeLog.c
+@@ -6,12 +6,14 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectSpikeLog *SpikeLog;
+ 
+ void SpikeLog_Update(void)
+ {
+     RSDK_THIS(SpikeLog);
++    if (Desktop_LevelObjectSuspended(self)) return;
+     StateMachine_Run(self->state);
+ }
+ 
+@@ -105,7 +107,7 @@ void SpikeLog_State_Main(void)
+                 SpikeLog->hasAchievement = true;
+             }
+             CREATE_ENTITY(BurningLog, INT_TO_VOID(16), self->position.x, self->position.y);
+-            RSDK.SetTile(Zone->fgLayer[0], self->position.x >> 20, self->position.y >> 20, -1);
++            Desktop_TerrainSetTile(self,Zone->fgLayer[0], self->position.x >> 20, self->position.y >> 20, -1);
+             self->frame = 8;
+             self->state = SpikeLog_State_Burn;
+         }
+@@ -121,7 +123,7 @@ void SpikeLog_State_Burn(void)
+             if (other->state == SpikeLog_State_Main
+                 && RSDK.CheckObjectCollisionTouchBox(other, &SpikeLog->hitboxBurnLog, self, &SpikeLog->hitboxBurnLog)) {
+                 CREATE_ENTITY(BurningLog, INT_TO_VOID(16), other->position.x, other->position.y);
+-                RSDK.SetTile(Zone->fgLayer[0], other->position.x >> 20, other->position.y >> 20, -1);
++                Desktop_TerrainSetTile(other,Zone->fgLayer[0], other->position.x >> 20, other->position.y >> 20, -1);
+                 other->frame  = 8;
+                 other->state  = SpikeLog_State_Burn;
+                 other->active = ACTIVE_NORMAL;
 diff --git a/SonicMania/Objects/GHZ/Splats.c b/SonicMania/Objects/GHZ/Splats.c
-index 913d3c7..408e6d4 100644
+index 913d3c7e..408e6d47 100644
 --- a/SonicMania/Objects/GHZ/Splats.c
 +++ b/SonicMania/Objects/GHZ/Splats.c
 @@ -6,12 +6,14 @@
@@ -2179,8 +2884,68 @@ index 913d3c7..408e6d4 100644
      StateMachine_Run(self->state);
  }
  
+diff --git a/SonicMania/Objects/GHZ/ZipLine.c b/SonicMania/Objects/GHZ/ZipLine.c
+index 63f2c9e7..5e99a4de 100644
+--- a/SonicMania/Objects/GHZ/ZipLine.c
++++ b/SonicMania/Objects/GHZ/ZipLine.c
+@@ -6,12 +6,14 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectZipLine *ZipLine;
+ 
+ void ZipLine_Update(void)
+ {
+     RSDK_THIS(ZipLine);
++    if (Desktop_LevelObjectSuspended(self)) return;
+ 
+     StateMachine_Run(self->state);
+ 
+@@ -161,6 +163,7 @@ void ZipLine_StaticUpdate(void) {}
+ void ZipLine_Draw(void)
+ {
+     RSDK_THIS(ZipLine);
++    Desktop_ZipLineDrawBounds(self);
+ 
+     RSDK.DrawLine(self->startPos.x, self->startPos.y, self->endPos.x, self->endPos.y, 0x6060A0, 0x00, INK_NONE, false);
+     RSDK.DrawLine(self->startPos.x, self->startPos.y + 0x10000, self->endPos.x, self->endPos.y + 0x10000, 0x303070, 0x00, INK_NONE, false);
+@@ -276,12 +279,12 @@ Vector2 ZipLine_GetJoinPos(void)
+ {
+     RSDK_THIS(ZipLine);
+ 
+-    EntityZipLine *endMarker = RSDK_GET_ENTITY(SceneInfo->entitySlot - 1, ZipLine);
++    EntityZipLine *endMarker = Desktop_ZipLinePrevious(self);
+     Vector2 result;
+     result.x = 0;
+     result.y = 0;
+ 
+-    if (endMarker->classID == ZipLine->classID) {
++    if (endMarker && endMarker->classID == ZipLine->classID) {
+         Hitbox thisHitbox, otherHitbox;
+ 
+         if (self->startPos.y >= self->endPos.y) {
+@@ -358,7 +361,7 @@ void ZipLine_State_Moving(void)
+     self->velocity.x = self->groundVel * RSDK.Cos256(self->angle) >> 8;
+     self->velocity.y = self->groundVel * RSDK.Sin256(self->angle) >> 8;
+ 
+-    if (self->joinPos.x) {
++    if (self->joinPos.x && Desktop_ZipLinePrevious(self)) {
+         int32 storeX     = self->position.x;
+         int32 storeY     = self->position.y;
+         self->position.x = self->handlePos.x;
+@@ -378,7 +381,7 @@ void ZipLine_State_Moving(void)
+         }
+ 
+         if (RSDK.CheckObjectCollisionTouchBox(self, &ZipLine->hitboxHandle, self, &otherHitbox)) {
+-            EntityZipLine *endMarker = RSDK_GET_ENTITY(SceneInfo->entitySlot - 1, ZipLine);
++            EntityZipLine *endMarker = Desktop_ZipLinePrevious(self);
+             endMarker->handlePos.x   = self->joinPos.x;
+             endMarker->handlePos.y   = self->joinPos.y;
+             endMarker->onGround      = true;
 diff --git a/SonicMania/Objects/Global/Camera.c b/SonicMania/Objects/Global/Camera.c
-index 97ab0b4..b24aa12 100644
+index 97ab0b49..b24aa121 100644
 --- a/SonicMania/Objects/Global/Camera.c
 +++ b/SonicMania/Objects/Global/Camera.c
 @@ -6,6 +6,7 @@
@@ -2200,7 +2965,7 @@ index 97ab0b4..b24aa12 100644
  
      self->lastPos.x = self->position.x;
 diff --git a/SonicMania/Objects/Global/Debris.c b/SonicMania/Objects/Global/Debris.c
-index 8686912..1b0f716 100644
+index 86869125..1b0f7166 100644
 --- a/SonicMania/Objects/Global/Debris.c
 +++ b/SonicMania/Objects/Global/Debris.c
 @@ -6,6 +6,7 @@
@@ -2220,7 +2985,7 @@ index 8686912..1b0f716 100644
      self->active  = ACTIVE_NORMAL;
      self->visible = true;
 diff --git a/SonicMania/Objects/Global/DebugMode.c b/SonicMania/Objects/Global/DebugMode.c
-index 9a6f0c0..4dd842b 100644
+index 9a6f0c04..fea8fee8 100644
 --- a/SonicMania/Objects/Global/DebugMode.c
 +++ b/SonicMania/Objects/Global/DebugMode.c
 @@ -6,6 +6,7 @@
@@ -2231,15 +2996,16 @@ index 9a6f0c0..4dd842b 100644
  
  ObjectDebugMode *DebugMode;
  
-@@ -67,6 +68,7 @@ void DebugMode_Update(void)
+@@ -67,6 +68,8 @@ void DebugMode_Update(void)
              self->velocity.y = TO_FIXED(16);
      }
  
 +if(Desktop_EditorActive()){Desktop_EditorInput();return;}
++if(Desktop_DebugInput())return;
  #if GAME_VERSION != VER_100
      bool32 keySpawn = ControllerInfo[CONT_P1].keyY.press;
      bool32 keyBack  = ControllerInfo[CONT_P1].keyX.press;
-@@ -133,7 +135,7 @@ void DebugMode_LateUpdate(void) {}
+@@ -133,7 +136,7 @@ void DebugMode_LateUpdate(void) {}
  
  void DebugMode_StaticUpdate(void) {}
  
@@ -2249,7 +3015,7 @@ index 9a6f0c0..4dd842b 100644
  void DebugMode_Create(void *data)
  {
 diff --git a/SonicMania/Objects/Global/Dust.c b/SonicMania/Objects/Global/Dust.c
-index 4e0eeb1..8d5f3ab 100644
+index 4e0eeb1f..8d5f3abd 100644
 --- a/SonicMania/Objects/Global/Dust.c
 +++ b/SonicMania/Objects/Global/Dust.c
 @@ -30,6 +30,7 @@ void Dust_Draw(void)
@@ -2261,7 +3027,7 @@ index 4e0eeb1..8d5f3ab 100644
      RSDK.SetSpriteAnimation(Dust->aniFrames, 0, &self->animator, true, 0);
  
 diff --git a/SonicMania/Objects/Global/Explosion.c b/SonicMania/Objects/Global/Explosion.c
-index 2237cc8..feede0b 100644
+index 2237cc8b..feede0b0 100644
 --- a/SonicMania/Objects/Global/Explosion.c
 +++ b/SonicMania/Objects/Global/Explosion.c
 @@ -6,6 +6,7 @@
@@ -2281,7 +3047,7 @@ index 2237cc8..feede0b 100644
      self->active  = ACTIVE_NORMAL;
      self->visible = true;
 diff --git a/SonicMania/Objects/Global/GameOver.c b/SonicMania/Objects/Global/GameOver.c
-index f1c7d77..7fa972c 100644
+index f1c7d772..7fa972c6 100644
 --- a/SonicMania/Objects/Global/GameOver.c
 +++ b/SonicMania/Objects/Global/GameOver.c
 @@ -6,6 +6,7 @@
@@ -2310,8 +3076,27 @@ index f1c7d77..7fa972c 100644
  
          if (((1 << SceneInfo->currentScreenID) & GameOver->activeScreens)) {
              for (self->animator.frameID = 0; self->animator.frameID < GAMEOVER_LETTER_COUNT; ++self->animator.frameID) {
+diff --git a/SonicMania/Objects/Global/InvisibleBlock.c b/SonicMania/Objects/Global/InvisibleBlock.c
+index e4ce877a..1e1eba88 100644
+--- a/SonicMania/Objects/Global/InvisibleBlock.c
++++ b/SonicMania/Objects/Global/InvisibleBlock.c
+@@ -6,12 +6,14 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectInvisibleBlock *InvisibleBlock;
+ 
+ void InvisibleBlock_Update(void)
+ {
+     RSDK_THIS(InvisibleBlock);
++    if (Desktop_LevelObjectSuspended(self)) return;
+ 
+     foreach_active(Player, player)
+     {
 diff --git a/SonicMania/Objects/Global/ItemBox.c b/SonicMania/Objects/Global/ItemBox.c
-index 2360ddf..4af86a5 100644
+index 2360ddf2..4af86a5a 100644
 --- a/SonicMania/Objects/Global/ItemBox.c
 +++ b/SonicMania/Objects/Global/ItemBox.c
 @@ -6,12 +6,14 @@
@@ -2398,7 +3183,7 @@ index 2360ddf..4af86a5 100644
      RSDK.SetSpriteAnimation(ItemBox->aniFrames, 1, &itemBox->boxAnimator, true, 0);
      itemBox->boxAnimator.frameID = ItemBox->brokenFrame++;
 diff --git a/SonicMania/Objects/Global/Music.c b/SonicMania/Objects/Global/Music.c
-index 1df79af..2bc1dcf 100644
+index 1df79af9..2bc1dcf3 100644
 --- a/SonicMania/Objects/Global/Music.c
 +++ b/SonicMania/Objects/Global/Music.c
 @@ -6,6 +6,7 @@
@@ -2418,7 +3203,7 @@ index 1df79af..2bc1dcf 100644
  
      int32 charID = 0;
 diff --git a/SonicMania/Objects/Global/Player.c b/SonicMania/Objects/Global/Player.c
-index d158186..02ae8c0 100644
+index d1581860..02ae8c0c 100644
 --- a/SonicMania/Objects/Global/Player.c
 +++ b/SonicMania/Objects/Global/Player.c
 @@ -6,6 +6,7 @@
@@ -2978,7 +3763,7 @@ index d158186..02ae8c0 100644
      if (self->controllerID <= CONT_P4) {
          if (API_IsInputSlotAssigned(self->controllerID)) {
 diff --git a/SonicMania/Objects/Global/Ring.c b/SonicMania/Objects/Global/Ring.c
-index 763f783..606f39d 100644
+index 763f7834..606f39d6 100644
 --- a/SonicMania/Objects/Global/Ring.c
 +++ b/SonicMania/Objects/Global/Ring.c
 @@ -6,12 +6,14 @@
@@ -3025,7 +3810,7 @@ index 763f783..606f39d 100644
      }
  
 diff --git a/SonicMania/Objects/Global/SpecialRing.c b/SonicMania/Objects/Global/SpecialRing.c
-index d9d6d4d..a5d0bc5 100644
+index d9d6d4d6..a5d0bc50 100644
 --- a/SonicMania/Objects/Global/SpecialRing.c
 +++ b/SonicMania/Objects/Global/SpecialRing.c
 @@ -6,12 +6,14 @@
@@ -3055,7 +3840,7 @@ index d9d6d4d..a5d0bc5 100644
                      self->state         = SpecialRing_State_Flash;
  
 diff --git a/SonicMania/Objects/Global/Spikes.c b/SonicMania/Objects/Global/Spikes.c
-index bf077e6..e577d31 100644
+index bf077e66..e577d318 100644
 --- a/SonicMania/Objects/Global/Spikes.c
 +++ b/SonicMania/Objects/Global/Spikes.c
 @@ -6,12 +6,14 @@
@@ -3092,7 +3877,7 @@ index bf077e6..e577d31 100644
  void Spikes_Create(void *data)
  {
 diff --git a/SonicMania/Objects/Global/Spring.c b/SonicMania/Objects/Global/Spring.c
-index 7465057..b484df0 100644
+index 74650572..b484df04 100644
 --- a/SonicMania/Objects/Global/Spring.c
 +++ b/SonicMania/Objects/Global/Spring.c
 @@ -6,12 +6,14 @@
@@ -3111,7 +3896,7 @@ index 7465057..b484df0 100644
      if (self->sfxTimer > 0)
          self->sfxTimer--;
 diff --git a/SonicMania/Objects/Global/StarPost.c b/SonicMania/Objects/Global/StarPost.c
-index f7a9f9a..6ffed0f 100644
+index f7a9f9a9..6ffed0fc 100644
 --- a/SonicMania/Objects/Global/StarPost.c
 +++ b/SonicMania/Objects/Global/StarPost.c
 @@ -6,12 +6,14 @@
@@ -3176,7 +3961,7 @@ index f7a9f9a..6ffed0f 100644
  
      self->angle += self->ballSpeed;
 diff --git a/SonicMania/Objects/Global/TitleCard.c b/SonicMania/Objects/Global/TitleCard.c
-index 94f3d88..349fa2e 100644
+index 94f3d885..349fa2e8 100644
 --- a/SonicMania/Objects/Global/TitleCard.c
 +++ b/SonicMania/Objects/Global/TitleCard.c
 @@ -6,6 +6,7 @@
@@ -3202,7 +3987,7 @@ index 94f3d88..349fa2e 100644
              memset(&Zone->entityStorage[0], 0, sizeof(EntityBase));
              memset(&Zone->entityStorage[8], 0, sizeof(EntityBase));
 diff --git a/SonicMania/Objects/Global/Zone.c b/SonicMania/Objects/Global/Zone.c
-index af25054..938aa50 100644
+index af250542..938aa50f 100644
 --- a/SonicMania/Objects/Global/Zone.c
 +++ b/SonicMania/Objects/Global/Zone.c
 @@ -7,6 +7,7 @@
@@ -3246,7 +4031,7 @@ index af25054..938aa50 100644
              }
          }
 diff --git a/SonicMania/Objects/HCZ/Blastoid.c b/SonicMania/Objects/HCZ/Blastoid.c
-index efa7fc9..31c837d 100644
+index efa7fc9e..31c837d2 100644
 --- a/SonicMania/Objects/HCZ/Blastoid.c
 +++ b/SonicMania/Objects/HCZ/Blastoid.c
 @@ -6,12 +6,14 @@
@@ -3265,7 +4050,7 @@ index efa7fc9..31c837d 100644
      StateMachine_Run(self->state);
  }
 diff --git a/SonicMania/Objects/HCZ/BreakBar.c b/SonicMania/Objects/HCZ/BreakBar.c
-index bd09f1e..67986c6 100644
+index bd09f1ed..67986c6a 100644
 --- a/SonicMania/Objects/HCZ/BreakBar.c
 +++ b/SonicMania/Objects/HCZ/BreakBar.c
 @@ -6,6 +6,7 @@
@@ -3326,7 +4111,7 @@ index bd09f1e..67986c6 100644
                  }
  
 diff --git a/SonicMania/Objects/HCZ/DiveEggman.c b/SonicMania/Objects/HCZ/DiveEggman.c
-index a8052c6..5376595 100644
+index a8052c69..53765957 100644
 --- a/SonicMania/Objects/HCZ/DiveEggman.c
 +++ b/SonicMania/Objects/HCZ/DiveEggman.c
 @@ -6,6 +6,7 @@
@@ -3378,7 +4163,7 @@ index a8052c6..5376595 100644
                              destroyEntity(shield);
  
 diff --git a/SonicMania/Objects/HCZ/HandLauncher.c b/SonicMania/Objects/HCZ/HandLauncher.c
-index 21f617c..94732cf 100644
+index 21f617ca..94732cf2 100644
 --- a/SonicMania/Objects/HCZ/HandLauncher.c
 +++ b/SonicMania/Objects/HCZ/HandLauncher.c
 @@ -6,12 +6,15 @@
@@ -3424,7 +4209,7 @@ index 21f617c..94732cf 100644
      if (self->timer < 8)
          self->timer++;
 diff --git a/SonicMania/Objects/HCZ/LaundroMobile.c b/SonicMania/Objects/HCZ/LaundroMobile.c
-index 279d5ab..ab5a93e 100644
+index 279d5ab9..ab5a93ea 100644
 --- a/SonicMania/Objects/HCZ/LaundroMobile.c
 +++ b/SonicMania/Objects/HCZ/LaundroMobile.c
 @@ -6,12 +6,14 @@
@@ -3645,7 +4430,7 @@ index 279d5ab..ab5a93e 100644
  
  void LaundroMobile_EditorLoad(void)
 diff --git a/SonicMania/Objects/HCZ/PullChain.c b/SonicMania/Objects/HCZ/PullChain.c
-index ef0b02d..eaee394 100644
+index ef0b02d8..eaee3944 100644
 --- a/SonicMania/Objects/HCZ/PullChain.c
 +++ b/SonicMania/Objects/HCZ/PullChain.c
 @@ -6,6 +6,7 @@
@@ -3702,7 +4487,7 @@ index ef0b02d..eaee394 100644
  
                          RSDK.SetSpriteAnimation(player->aniFrames, ANI_JUMP, &player->animator, true, 0);
 diff --git a/SonicMania/Objects/HCZ/ScrewMobile.c b/SonicMania/Objects/HCZ/ScrewMobile.c
-index 579962a..1e66584 100644
+index 579962a5..1e665842 100644
 --- a/SonicMania/Objects/HCZ/ScrewMobile.c
 +++ b/SonicMania/Objects/HCZ/ScrewMobile.c
 @@ -6,6 +6,7 @@
@@ -3786,7 +4571,7 @@ index 579962a..1e66584 100644
  
          if (player2->state == Player_State_Static) {
 diff --git a/SonicMania/Objects/HCZ/WaterGush.c b/SonicMania/Objects/HCZ/WaterGush.c
-index c85649d..8f8b6e5 100644
+index c85649df..8f8b6e5c 100644
 --- a/SonicMania/Objects/HCZ/WaterGush.c
 +++ b/SonicMania/Objects/HCZ/WaterGush.c
 @@ -6,6 +6,7 @@
@@ -3807,7 +4592,7 @@ index c85649d..8f8b6e5 100644
  
                  RSDK.PlaySfx(WaterGush->sfxGush, false, 255);
 diff --git a/SonicMania/Objects/LRZ/BuckwildBall.c b/SonicMania/Objects/LRZ/BuckwildBall.c
-index 5a06f41..69cc7bb 100644
+index 5a06f416..69cc7bb8 100644
 --- a/SonicMania/Objects/LRZ/BuckwildBall.c
 +++ b/SonicMania/Objects/LRZ/BuckwildBall.c
 @@ -6,6 +6,7 @@
@@ -3827,7 +4612,7 @@ index 5a06f41..69cc7bb 100644
  
      Hitbox crushHitbox;
 diff --git a/SonicMania/Objects/LRZ/Drillerdroid.c b/SonicMania/Objects/LRZ/Drillerdroid.c
-index c706780..f5ac036 100644
+index c706780d..f5ac036c 100644
 --- a/SonicMania/Objects/LRZ/Drillerdroid.c
 +++ b/SonicMania/Objects/LRZ/Drillerdroid.c
 @@ -6,12 +6,14 @@
@@ -3959,7 +4744,7 @@ index c706780..f5ac036 100644
          self->position.x = self->target->position.x;
          self->position.y = self->target->position.y;
 diff --git a/SonicMania/Objects/LRZ/Fireworm.c b/SonicMania/Objects/LRZ/Fireworm.c
-index 8c57327..a635ccf 100644
+index 8c573273..a635ccf7 100644
 --- a/SonicMania/Objects/LRZ/Fireworm.c
 +++ b/SonicMania/Objects/LRZ/Fireworm.c
 @@ -6,12 +6,14 @@
@@ -3978,7 +4763,7 @@ index 8c57327..a635ccf 100644
      StateMachine_Run(self->state);
  }
 diff --git a/SonicMania/Objects/LRZ/HeavyKing.c b/SonicMania/Objects/LRZ/HeavyKing.c
-index 24f3565..227ab83 100644
+index 24f35650..227ab83c 100644
 --- a/SonicMania/Objects/LRZ/HeavyKing.c
 +++ b/SonicMania/Objects/LRZ/HeavyKing.c
 @@ -6,12 +6,14 @@
@@ -4031,7 +4816,7 @@ index 24f3565..227ab83 100644
      if (!self->onGround) {
          self->velocity.y += 0x3800;
 diff --git a/SonicMania/Objects/LRZ/HeavyRider.c b/SonicMania/Objects/LRZ/HeavyRider.c
-index 6d407f0..4398f2c 100644
+index 6d407f0e..4398f2ca 100644
 --- a/SonicMania/Objects/LRZ/HeavyRider.c
 +++ b/SonicMania/Objects/LRZ/HeavyRider.c
 @@ -6,12 +6,14 @@
@@ -4112,7 +4897,7 @@ index 6d407f0..4398f2c 100644
      if (self->onGround) {
          if (self->velocity.y <= 0x20000)
 diff --git a/SonicMania/Objects/LRZ/KingClaw.c b/SonicMania/Objects/LRZ/KingClaw.c
-index 29040a4..f736ef4 100644
+index 29040a4c..f736ef4b 100644
 --- a/SonicMania/Objects/LRZ/KingClaw.c
 +++ b/SonicMania/Objects/LRZ/KingClaw.c
 @@ -6,6 +6,7 @@
@@ -4132,7 +4917,7 @@ index 29040a4..f736ef4 100644
      if (self->forceHighdrawGroup) {
          RSDK.DrawSprite(&self->clawBackAnimator, &self->drawPos, false);
 diff --git a/SonicMania/Objects/LRZ/LRZRockPile.c b/SonicMania/Objects/LRZ/LRZRockPile.c
-index 0e46325..032fbe5 100644
+index 0e46325b..032fbe52 100644
 --- a/SonicMania/Objects/LRZ/LRZRockPile.c
 +++ b/SonicMania/Objects/LRZ/LRZRockPile.c
 @@ -6,6 +6,7 @@
@@ -4180,7 +4965,7 @@ index 0e46325..032fbe5 100644
          LRZRockPile->particleFrames = RSDK.LoadSpriteAnimation("LRZ1/Particles.bin", SCOPE_STAGE);
      }
 diff --git a/SonicMania/Objects/LRZ/RisingLava.c b/SonicMania/Objects/LRZ/RisingLava.c
-index 7a583b2..b146883 100644
+index 7a583b20..b1468837 100644
 --- a/SonicMania/Objects/LRZ/RisingLava.c
 +++ b/SonicMania/Objects/LRZ/RisingLava.c
 @@ -6,6 +6,7 @@
@@ -4201,7 +4986,7 @@ index 7a583b2..b146883 100644
              move->drawGroup[0]            = 5;
              move->scrollInfo[0].scrollPos = -self->offset.x;
 diff --git a/SonicMania/Objects/LRZ/Stalactite.c b/SonicMania/Objects/LRZ/Stalactite.c
-index 7fb47e9..af384b0 100644
+index 7fb47e95..af384b09 100644
 --- a/SonicMania/Objects/LRZ/Stalactite.c
 +++ b/SonicMania/Objects/LRZ/Stalactite.c
 @@ -6,6 +6,7 @@
@@ -4222,7 +5007,7 @@ index 7fb47e9..af384b0 100644
      }
  }
 diff --git a/SonicMania/Objects/LRZ/WalkerLegs.c b/SonicMania/Objects/LRZ/WalkerLegs.c
-index 587fc0e..a2149ce 100644
+index 587fc0ee..a2149ce8 100644
 --- a/SonicMania/Objects/LRZ/WalkerLegs.c
 +++ b/SonicMania/Objects/LRZ/WalkerLegs.c
 @@ -6,6 +6,7 @@
@@ -4243,7 +5028,7 @@ index 587fc0e..a2149ce 100644
                  self->active     = ACTIVE_NORMAL;
                  self->state      = WalkerLegs_State_Stepping;
 diff --git a/SonicMania/Objects/MMZ/EggPistonsMKII.c b/SonicMania/Objects/MMZ/EggPistonsMKII.c
-index 716dbda..19b5ed1 100644
+index 716dbdaf..19b5ed18 100644
 --- a/SonicMania/Objects/MMZ/EggPistonsMKII.c
 +++ b/SonicMania/Objects/MMZ/EggPistonsMKII.c
 @@ -6,12 +6,14 @@
@@ -4352,7 +5137,7 @@ index 716dbda..19b5ed1 100644
          destroyEntity(self);
      }
 diff --git a/SonicMania/Objects/MMZ/Gachapandora.c b/SonicMania/Objects/MMZ/Gachapandora.c
-index 8f842b8..6c6374c 100644
+index 8f842b87..6c6374c0 100644
 --- a/SonicMania/Objects/MMZ/Gachapandora.c
 +++ b/SonicMania/Objects/MMZ/Gachapandora.c
 @@ -6,12 +6,14 @@
@@ -4425,27 +5210,8 @@ index 8f842b8..6c6374c 100644
                      self->velocity.x = -0x8000;
                  else
                      self->velocity.x = 0x8000;
-diff --git a/SonicMania/Objects/MMZ/MatryoshkaBom.c b/SonicMania/Objects/MMZ/MatryoshkaBom.c
-index 238a630..164034b 100644
---- a/SonicMania/Objects/MMZ/MatryoshkaBom.c
-+++ b/SonicMania/Objects/MMZ/MatryoshkaBom.c
-@@ -6,12 +6,14 @@
- // ---------------------------------------------------------------------
- 
- #include "Game.h"
-+#include "Desktop.h"
- 
- ObjectMatryoshkaBom *MatryoshkaBom;
- 
- void MatryoshkaBom_Update(void)
- {
-     RSDK_THIS(MatryoshkaBom);
-+    if (Desktop_ItemHeld(self)) return;
- 
-     StateMachine_Run(self->state);
- }
 diff --git a/SonicMania/Objects/MMZ/MMZSetup.c b/SonicMania/Objects/MMZ/MMZSetup.c
-index d5f536f..4d5ff3b 100644
+index d5f536fa..4d5ff3b8 100644
 --- a/SonicMania/Objects/MMZ/MMZSetup.c
 +++ b/SonicMania/Objects/MMZ/MMZSetup.c
 @@ -6,6 +6,7 @@
@@ -4477,8 +5243,27 @@ index d5f536f..4d5ff3b 100644
 +    if(slower&&saved==300&&getenv("DESKTOP_MANIA_BACKGROUND_TEST")){FILE*f=fopen("background-timing.log","a");if(f){fprintf(f,"MMZSetup global=%d animation=%d\n",saved,clock);fclose(f);}}
 +    MMZSetup_NativeStaticUpdate();if(slower)Zone->timer=saved;
 +}
+diff --git a/SonicMania/Objects/MMZ/MatryoshkaBom.c b/SonicMania/Objects/MMZ/MatryoshkaBom.c
+index 238a6302..164034b8 100644
+--- a/SonicMania/Objects/MMZ/MatryoshkaBom.c
++++ b/SonicMania/Objects/MMZ/MatryoshkaBom.c
+@@ -6,12 +6,14 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectMatryoshkaBom *MatryoshkaBom;
+ 
+ void MatryoshkaBom_Update(void)
+ {
+     RSDK_THIS(MatryoshkaBom);
++    if (Desktop_ItemHeld(self)) return;
+ 
+     StateMachine_Run(self->state);
+ }
 diff --git a/SonicMania/Objects/MMZ/PlaneSeeSaw.c b/SonicMania/Objects/MMZ/PlaneSeeSaw.c
-index 0897c31..acd6a16 100644
+index 0897c313..acd6a164 100644
 --- a/SonicMania/Objects/MMZ/PlaneSeeSaw.c
 +++ b/SonicMania/Objects/MMZ/PlaneSeeSaw.c
 @@ -6,6 +6,7 @@
@@ -4508,7 +5293,7 @@ index 0897c31..acd6a16 100644
              shield->drawFX &= ~FX_SCALE;
  
 diff --git a/SonicMania/Objects/MSZ/DBTower.c b/SonicMania/Objects/MSZ/DBTower.c
-index 3c0127f..e78dd3c 100644
+index 3c0127f2..e78dd3ca 100644
 --- a/SonicMania/Objects/MSZ/DBTower.c
 +++ b/SonicMania/Objects/MSZ/DBTower.c
 @@ -6,12 +6,14 @@
@@ -4561,7 +5346,7 @@ index 3c0127f..e78dd3c 100644
          fxFade->speedOut     = 32;
          RSDK.PlaySfx(DBTower->sfxExplosion3, false, 255);
 diff --git a/SonicMania/Objects/MSZ/GiantPistol.c b/SonicMania/Objects/MSZ/GiantPistol.c
-index 4d45e1b..cc092cb 100644
+index 4d45e1b7..cc092cbb 100644
 --- a/SonicMania/Objects/MSZ/GiantPistol.c
 +++ b/SonicMania/Objects/MSZ/GiantPistol.c
 @@ -6,6 +6,7 @@
@@ -4582,7 +5367,7 @@ index 4d45e1b..cc092cb 100644
              player->nextAirState    = StateMachine_None;
              player->nextGroundState = StateMachine_None;
 diff --git a/SonicMania/Objects/MSZ/Hatterkiller.c b/SonicMania/Objects/MSZ/Hatterkiller.c
-index 0293157..bc29ea2 100644
+index 02931571..bc29ea2c 100644
 --- a/SonicMania/Objects/MSZ/Hatterkiller.c
 +++ b/SonicMania/Objects/MSZ/Hatterkiller.c
 @@ -6,12 +6,14 @@
@@ -4635,7 +5420,7 @@ index 0293157..bc29ea2 100644
      for (int32 s = HATTERKILLER_SEGMENT_COUNT - 1; s >= 0; --s) RSDK.DrawSprite(self->bodyAnimators[s], &self->bodyPositions[s], false);
  }
 diff --git a/SonicMania/Objects/MSZ/HeavyMystic.c b/SonicMania/Objects/MSZ/HeavyMystic.c
-index 04476ff..d66f3dc 100644
+index 04476ffd..d66f3dc7 100644
 --- a/SonicMania/Objects/MSZ/HeavyMystic.c
 +++ b/SonicMania/Objects/MSZ/HeavyMystic.c
 @@ -6,12 +6,14 @@
@@ -4734,7 +5519,7 @@ index 04476ff..d66f3dc 100644
      self->direction = player1->position.x < self->position.x;
  
 diff --git a/SonicMania/Objects/MSZ/MSZ2Cutscene.c b/SonicMania/Objects/MSZ/MSZ2Cutscene.c
-index 997461c..8606c8c 100644
+index 997461c0..8606c8c3 100644
 --- a/SonicMania/Objects/MSZ/MSZ2Cutscene.c
 +++ b/SonicMania/Objects/MSZ/MSZ2Cutscene.c
 @@ -6,6 +6,7 @@
@@ -4755,7 +5540,7 @@ index 997461c..8606c8c 100644
              player1->shield = SHIELD_NONE;
              destroyEntity(shield);
 diff --git a/SonicMania/Objects/MSZ/Tornado.c b/SonicMania/Objects/MSZ/Tornado.c
-index 706d858..3c09395 100644
+index 706d8584..3c093953 100644
 --- a/SonicMania/Objects/MSZ/Tornado.c
 +++ b/SonicMania/Objects/MSZ/Tornado.c
 @@ -6,12 +6,14 @@
@@ -4809,7 +5594,7 @@ index 706d858..3c09395 100644
  
      self->prevPosY     = self->position.y;
 diff --git a/SonicMania/Objects/MSZ/UberCaterkiller.c b/SonicMania/Objects/MSZ/UberCaterkiller.c
-index 903bbc9..c11bf63 100644
+index 903bbc9e..c11bf632 100644
 --- a/SonicMania/Objects/MSZ/UberCaterkiller.c
 +++ b/SonicMania/Objects/MSZ/UberCaterkiller.c
 @@ -6,12 +6,14 @@
@@ -4906,7 +5691,7 @@ index 903bbc9..c11bf63 100644
          fxFade->speedOut     = 32;
  
 diff --git a/SonicMania/Objects/MSZ/Vultron.c b/SonicMania/Objects/MSZ/Vultron.c
-index 42a830f..9c0bdd6 100644
+index 42a830fa..9c0bdd6b 100644
 --- a/SonicMania/Objects/MSZ/Vultron.c
 +++ b/SonicMania/Objects/MSZ/Vultron.c
 @@ -6,12 +6,14 @@
@@ -4925,7 +5710,7 @@ index 42a830f..9c0bdd6 100644
      StateMachine_Run(self->state);
  }
 diff --git a/SonicMania/Objects/OOZ/GasPlatform.c b/SonicMania/Objects/OOZ/GasPlatform.c
-index bcb2bfa..67b1049 100644
+index bcb2bfaa..67b10498 100644
 --- a/SonicMania/Objects/OOZ/GasPlatform.c
 +++ b/SonicMania/Objects/OOZ/GasPlatform.c
 @@ -6,6 +6,7 @@
@@ -4955,7 +5740,7 @@ index bcb2bfa..67b1049 100644
      }
      else {
 diff --git a/SonicMania/Objects/OOZ/MegaOctus.c b/SonicMania/Objects/OOZ/MegaOctus.c
-index e683101..81ed6c6 100644
+index e6831015..81ed6c62 100644
 --- a/SonicMania/Objects/OOZ/MegaOctus.c
 +++ b/SonicMania/Objects/OOZ/MegaOctus.c
 @@ -6,12 +6,14 @@
@@ -5119,7 +5904,7 @@ index e683101..81ed6c6 100644
              }
          }
 diff --git a/SonicMania/Objects/OOZ/MeterDroid.c b/SonicMania/Objects/OOZ/MeterDroid.c
-index f70796f..329a3a1 100644
+index f70796f6..329a3a19 100644
 --- a/SonicMania/Objects/OOZ/MeterDroid.c
 +++ b/SonicMania/Objects/OOZ/MeterDroid.c
 @@ -6,6 +6,7 @@
@@ -5181,7 +5966,7 @@ index f70796f..329a3a1 100644
          self->wrenchMoveVel.y = (player1->position.y + 16 * player1->velocity.y - self->wrenchPos.y) >> 5;
          self->wrenchMoveInc.x = -(self->wrenchMoveVel.x >> 6);
 diff --git a/SonicMania/Objects/OOZ/Octus.c b/SonicMania/Objects/OOZ/Octus.c
-index 2da015a..11a85e7 100644
+index 2da015a2..11a85e77 100644
 --- a/SonicMania/Objects/OOZ/Octus.c
 +++ b/SonicMania/Objects/OOZ/Octus.c
 @@ -6,12 +6,14 @@
@@ -5228,7 +6013,7 @@ index 2da015a..11a85e7 100644
          RSDK.SetSpriteAnimation(Octus->aniFrames, 0, &self->animator, true, 0);
          self->state = Octus_State_CheckPlayerInRange;
 diff --git a/SonicMania/Objects/OOZ/Valve.c b/SonicMania/Objects/OOZ/Valve.c
-index e401afa..f9047ce 100644
+index e401afad..f9047ce4 100644
 --- a/SonicMania/Objects/OOZ/Valve.c
 +++ b/SonicMania/Objects/OOZ/Valve.c
 @@ -18,7 +18,7 @@ void Valve_Update(void)
@@ -5241,7 +6026,7 @@ index e401afa..f9047ce 100644
      }
  
 diff --git a/SonicMania/Objects/PGZ/Crate.c b/SonicMania/Objects/PGZ/Crate.c
-index 133d629..cca61e8 100644
+index 133d629f..cca61e83 100644
 --- a/SonicMania/Objects/PGZ/Crate.c
 +++ b/SonicMania/Objects/PGZ/Crate.c
 @@ -6,6 +6,7 @@
@@ -5262,7 +6047,7 @@ index 133d629..cca61e8 100644
          switch (MathHelpers_CheckBoxCollision(self, &self->hitbox, player, playerHitbox)) {
              default:
 diff --git a/SonicMania/Objects/PGZ/HeavyShinobi.c b/SonicMania/Objects/PGZ/HeavyShinobi.c
-index 69e20dc..174a8d7 100644
+index 69e20dcd..174a8d78 100644
 --- a/SonicMania/Objects/PGZ/HeavyShinobi.c
 +++ b/SonicMania/Objects/PGZ/HeavyShinobi.c
 @@ -6,6 +6,7 @@
@@ -5335,7 +6120,7 @@ index 69e20dc..174a8d7 100644
          RSDK.SetSpriteAnimation(HeavyShinobi->aniFrames, 16, &self->mainAnimator, false, 0);
          RSDK.SetSpriteAnimation(HeavyShinobi->aniFrames, 5, &self->fxAnimator, false, 0);
 diff --git a/SonicMania/Objects/PGZ/Ice.c b/SonicMania/Objects/PGZ/Ice.c
-index 0810d9d..05714b4 100644
+index 0810d9dd..05714b4a 100644
 --- a/SonicMania/Objects/PGZ/Ice.c
 +++ b/SonicMania/Objects/PGZ/Ice.c
 @@ -6,6 +6,7 @@
@@ -5356,7 +6141,7 @@ index 0810d9d..05714b4 100644
                              if (player->position.x >= self->position.x) {
                                  if (player->velocity.x <= -0x78000) {
 diff --git a/SonicMania/Objects/PGZ/IceSpring.c b/SonicMania/Objects/PGZ/IceSpring.c
-index cd438a4..371bf8b 100644
+index cd438a47..371bf8b9 100644
 --- a/SonicMania/Objects/PGZ/IceSpring.c
 +++ b/SonicMania/Objects/PGZ/IceSpring.c
 @@ -6,6 +6,7 @@
@@ -5376,71 +6161,8 @@ index cd438a4..371bf8b 100644
                          if (player->state != Ice_PlayerState_Frozen && shield->shieldAnimator.animationID != SHIELDANI_FIREATTACK
  #if MANIA_USE_PLUS
                              && player->state != Player_State_MightyHammerDrop
-diff --git a/SonicMania/Objects/PGZ/PaperRoller.c b/SonicMania/Objects/PGZ/PaperRoller.c
-index 6ec69a7..ecae196 100644
---- a/SonicMania/Objects/PGZ/PaperRoller.c
-+++ b/SonicMania/Objects/PGZ/PaperRoller.c
-@@ -6,6 +6,7 @@
- // ---------------------------------------------------------------------
- 
- #include "Game.h"
-+#include "Desktop.h"
- 
- ObjectPaperRoller *PaperRoller;
- 
-@@ -466,7 +467,7 @@ void PaperRoller_HandlePrintCollisions(void)
-                     deformY = -0x100000;
-                 }
- 
--                if (!player->sidekick) {
-+                if ((!player->sidekick || Desktop_IsControlled(player))) {
-                     self->deformPosBottom.x = pivotX;
-                     self->deformPosBottom.y = deformY;
-                     hasDeformedBottom       = true;
-diff --git a/SonicMania/Objects/PGZ/PetalPile.c b/SonicMania/Objects/PGZ/PetalPile.c
-index b23aafc..cb89ec7 100644
---- a/SonicMania/Objects/PGZ/PetalPile.c
-+++ b/SonicMania/Objects/PGZ/PetalPile.c
-@@ -6,6 +6,7 @@
- // ---------------------------------------------------------------------
- 
- #include "Game.h"
-+#include "Desktop.h"
- 
- ObjectPetalPile *PetalPile;
- 
-@@ -121,7 +122,7 @@ void PetalPile_State_HandleInteractions(void)
-     foreach_active(Player, player)
-     {
-         if (Player_CheckCollisionTouch(player, self, &self->hitbox)) {
--            if (!player->sidekick) {
-+            if ((!player->sidekick || Desktop_IsControlled(player))) {
-                 if (abs(player->groundVel) >= 0x60000 || player->velocity.y > 0x60000 || player->velocity.y < -0x70000
-                     || player->state == Player_State_Spindash || player->state == Player_State_DropDash) {
-                     bool32 isFast = false;
-diff --git a/SonicMania/Objects/PGZ/Press.c b/SonicMania/Objects/PGZ/Press.c
-index e365fc9..7d0a6db 100644
---- a/SonicMania/Objects/PGZ/Press.c
-+++ b/SonicMania/Objects/PGZ/Press.c
-@@ -6,6 +6,7 @@
- // ---------------------------------------------------------------------
- 
- #include "Game.h"
-+#include "Desktop.h"
- 
- ObjectPress *Press;
- 
-@@ -204,7 +205,7 @@ void Press_Move(void)
-         self->position.y += self->offBottom;
- 
-         if (Player_CheckCollisionBox(player, self, &Press->hitbox) == C_TOP) {
--            if (self->state == Press_State_Crush && !player->sidekick) {
-+            if (self->state == Press_State_Crush && (!player->sidekick || Desktop_IsControlled(player))) {
-                 if (abs(self->position.x - player->position.x) <= 0x600000) {
-                     RSDK.PlaySfx(Press->sfxPress, false, 255);
-                     self->state  = Press_HandleMovement;
 diff --git a/SonicMania/Objects/PGZ/PSZ1Setup.c b/SonicMania/Objects/PGZ/PSZ1Setup.c
-index 539f444..28d3187 100644
+index 539f4448..28d31872 100644
 --- a/SonicMania/Objects/PGZ/PSZ1Setup.c
 +++ b/SonicMania/Objects/PGZ/PSZ1Setup.c
 @@ -6,6 +6,7 @@
@@ -5452,7 +6174,7 @@ index 539f444..28d3187 100644
  ObjectPSZ1Setup *PSZ1Setup;
  
 diff --git a/SonicMania/Objects/PGZ/PSZ2Setup.c b/SonicMania/Objects/PGZ/PSZ2Setup.c
-index e711458..006eee3 100644
+index e7114580..006eee36 100644
 --- a/SonicMania/Objects/PGZ/PSZ2Setup.c
 +++ b/SonicMania/Objects/PGZ/PSZ2Setup.c
 @@ -6,6 +6,7 @@
@@ -5484,8 +6206,92 @@ index e711458..006eee3 100644
 +    if(slower&&saved==300&&getenv("DESKTOP_MANIA_BACKGROUND_TEST")){FILE*f=fopen("background-timing.log","a");if(f){fprintf(f,"PSZ2Setup global=%d animation=%d\n",saved,clock);fclose(f);}}
 +    PSZ2Setup_NativeStaticUpdate();if(slower)Zone->timer=saved;
 +}
+diff --git a/SonicMania/Objects/PGZ/PaperRoller.c b/SonicMania/Objects/PGZ/PaperRoller.c
+index 6ec69a7c..ecae1962 100644
+--- a/SonicMania/Objects/PGZ/PaperRoller.c
++++ b/SonicMania/Objects/PGZ/PaperRoller.c
+@@ -6,6 +6,7 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectPaperRoller *PaperRoller;
+ 
+@@ -466,7 +467,7 @@ void PaperRoller_HandlePrintCollisions(void)
+                     deformY = -0x100000;
+                 }
+ 
+-                if (!player->sidekick) {
++                if ((!player->sidekick || Desktop_IsControlled(player))) {
+                     self->deformPosBottom.x = pivotX;
+                     self->deformPosBottom.y = deformY;
+                     hasDeformedBottom       = true;
+diff --git a/SonicMania/Objects/PGZ/PetalPile.c b/SonicMania/Objects/PGZ/PetalPile.c
+index b23aafc8..cb89ec71 100644
+--- a/SonicMania/Objects/PGZ/PetalPile.c
++++ b/SonicMania/Objects/PGZ/PetalPile.c
+@@ -6,6 +6,7 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectPetalPile *PetalPile;
+ 
+@@ -121,7 +122,7 @@ void PetalPile_State_HandleInteractions(void)
+     foreach_active(Player, player)
+     {
+         if (Player_CheckCollisionTouch(player, self, &self->hitbox)) {
+-            if (!player->sidekick) {
++            if ((!player->sidekick || Desktop_IsControlled(player))) {
+                 if (abs(player->groundVel) >= 0x60000 || player->velocity.y > 0x60000 || player->velocity.y < -0x70000
+                     || player->state == Player_State_Spindash || player->state == Player_State_DropDash) {
+                     bool32 isFast = false;
+diff --git a/SonicMania/Objects/PGZ/Press.c b/SonicMania/Objects/PGZ/Press.c
+index e365fc93..7d0a6dbe 100644
+--- a/SonicMania/Objects/PGZ/Press.c
++++ b/SonicMania/Objects/PGZ/Press.c
+@@ -6,6 +6,7 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectPress *Press;
+ 
+@@ -204,7 +205,7 @@ void Press_Move(void)
+         self->position.y += self->offBottom;
+ 
+         if (Player_CheckCollisionBox(player, self, &Press->hitbox) == C_TOP) {
+-            if (self->state == Press_State_Crush && !player->sidekick) {
++            if (self->state == Press_State_Crush && (!player->sidekick || Desktop_IsControlled(player))) {
+                 if (abs(self->position.x - player->position.x) <= 0x600000) {
+                     RSDK.PlaySfx(Press->sfxPress, false, 255);
+                     self->state  = Press_HandleMovement;
+diff --git a/SonicMania/Objects/PGZ/SP500.c b/SonicMania/Objects/PGZ/SP500.c
+index bf061f37..125e86ad 100644
+--- a/SonicMania/Objects/PGZ/SP500.c
++++ b/SonicMania/Objects/PGZ/SP500.c
+@@ -6,6 +6,7 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectSP500 *SP500;
+ 
+@@ -165,7 +166,7 @@ void SP500_CheckPlayerCollisions(void)
+             player->position.y += offsetY;
+         }
+         else if (Player_CheckCollisionBox(player, self, &SP500->hitboxBottom) == C_TOP) {
+-            if (self->state == SP500_State_WaitForEntry && !player->sidekick) {
++            if (self->state == SP500_State_WaitForEntry && (!player->sidekick || Desktop_IsControlled(player))) {
+                 if (!((1 << playerID) & self->activePlayers)) {
+                     self->activePlayers |= (1 << playerID);
+                     RSDK.SetSpriteAnimation(player->aniFrames, ANI_JUMP, &player->animator, false, 0);
 diff --git a/SonicMania/Objects/PGZ/Shiversaw.c b/SonicMania/Objects/PGZ/Shiversaw.c
-index f90d9ca..36f90bf 100644
+index f90d9ca3..36f90bf6 100644
 --- a/SonicMania/Objects/PGZ/Shiversaw.c
 +++ b/SonicMania/Objects/PGZ/Shiversaw.c
 @@ -6,12 +6,14 @@
@@ -5548,7 +6354,7 @@ index f90d9ca..36f90bf 100644
  
      int32 storeX = self->position.x;
 diff --git a/SonicMania/Objects/PGZ/Shuriken.c b/SonicMania/Objects/PGZ/Shuriken.c
-index 3deba5f..6a8de03 100644
+index 3deba5f3..6a8de038 100644
 --- a/SonicMania/Objects/PGZ/Shuriken.c
 +++ b/SonicMania/Objects/PGZ/Shuriken.c
 @@ -6,6 +6,7 @@
@@ -5586,27 +6392,6 @@ index 3deba5f..6a8de03 100644
              inRange = true;
              foreach_break;
          }
-diff --git a/SonicMania/Objects/PGZ/SP500.c b/SonicMania/Objects/PGZ/SP500.c
-index bf061f3..125e86a 100644
---- a/SonicMania/Objects/PGZ/SP500.c
-+++ b/SonicMania/Objects/PGZ/SP500.c
-@@ -6,6 +6,7 @@
- // ---------------------------------------------------------------------
- 
- #include "Game.h"
-+#include "Desktop.h"
- 
- ObjectSP500 *SP500;
- 
-@@ -165,7 +166,7 @@ void SP500_CheckPlayerCollisions(void)
-             player->position.y += offsetY;
-         }
-         else if (Player_CheckCollisionBox(player, self, &SP500->hitboxBottom) == C_TOP) {
--            if (self->state == SP500_State_WaitForEntry && !player->sidekick) {
-+            if (self->state == SP500_State_WaitForEntry && (!player->sidekick || Desktop_IsControlled(player))) {
-                 if (!((1 << playerID) & self->activePlayers)) {
-                     self->activePlayers |= (1 << playerID);
-                     RSDK.SetSpriteAnimation(player->aniFrames, ANI_JUMP, &player->animator, false, 0);
 diff --git a/SonicMania/Objects/PGZ/Woodrow.c b/SonicMania/Objects/PGZ/Woodrow.c
 index 43e8bfe2..452c1bb6 100644
 --- a/SonicMania/Objects/PGZ/Woodrow.c
@@ -5799,8 +6584,32 @@ index 43e8bfe2..452c1bb6 100644
  void Woodrow_State_Bomb(void)
  {
      RSDK_THIS(Woodrow);
+diff --git a/SonicMania/Objects/PGZ/Woodrow.h b/SonicMania/Objects/PGZ/Woodrow.h
+index 42110031..5ce37f24 100644
+--- a/SonicMania/Objects/PGZ/Woodrow.h
++++ b/SonicMania/Objects/PGZ/Woodrow.h
+@@ -31,6 +31,10 @@ struct EntityWoodrow {
+     int32 rangeMask;
+     Vector2 startPos;
+     uint8 startDir;
++    uint8 desktopTree;
++    uint8 desktopBombDelay[3];
++    uint8 desktopBombNext;
++    uint8 desktopFadeTicks;
+     EntityWoodrow *parent;
+     Animator animator;
+ };
+@@ -63,6 +67,8 @@ void Woodrow_State_Idle(void);
+ void Woodrow_State_MoveUp(void);
+ void Woodrow_State_MoveDown(void);
+ void Woodrow_State_Bomb(void);
++void Woodrow_State_DesktopFade(void);
++void Woodrow_State_DesktopBombFade(void);
+ void Woodrow_State_BombSpawner(void);
+ 
+ #endif //! OBJ_WOODROW_H
 diff --git a/SonicMania/Objects/Puyo/PuyoBean.c b/SonicMania/Objects/Puyo/PuyoBean.c
-index e2a7d07..deb9945 100644
+index e2a7d07a..deb99459 100644
 --- a/SonicMania/Objects/Puyo/PuyoBean.c
 +++ b/SonicMania/Objects/Puyo/PuyoBean.c
 @@ -6,6 +6,7 @@
@@ -5861,7 +6670,7 @@ index e2a7d07..deb9945 100644
          self->velocity.y += 0x3800;
          self->position.y += self->velocity.y;
 diff --git a/SonicMania/Objects/Puyo/PuyoMatch.c b/SonicMania/Objects/Puyo/PuyoMatch.c
-index b91c58f..5f9d27b 100644
+index b91c58fa..5f9d27b6 100644
 --- a/SonicMania/Objects/Puyo/PuyoMatch.c
 +++ b/SonicMania/Objects/Puyo/PuyoMatch.c
 @@ -6,6 +6,7 @@
@@ -5911,7 +6720,7 @@ index b91c58f..5f9d27b 100644
              }
          }
 diff --git a/SonicMania/Objects/SPZ/Canista.c b/SonicMania/Objects/SPZ/Canista.c
-index b582c29..e0c38de 100644
+index b582c29c..e0c38de5 100644
 --- a/SonicMania/Objects/SPZ/Canista.c
 +++ b/SonicMania/Objects/SPZ/Canista.c
 @@ -6,6 +6,7 @@
@@ -5931,7 +6740,7 @@ index b582c29..e0c38de 100644
      StateMachine_Run(self->state);
  }
 diff --git a/SonicMania/Objects/SPZ/CircleBumper.c b/SonicMania/Objects/SPZ/CircleBumper.c
-index 183c89e..f1ce410 100644
+index 183c89eb..f1ce4104 100644
 --- a/SonicMania/Objects/SPZ/CircleBumper.c
 +++ b/SonicMania/Objects/SPZ/CircleBumper.c
 @@ -6,12 +6,14 @@
@@ -5950,7 +6759,7 @@ index 183c89e..f1ce410 100644
      StateMachine_Run(self->stateMove);
  
 diff --git a/SonicMania/Objects/SPZ/FilmReel.c b/SonicMania/Objects/SPZ/FilmReel.c
-index 8e1eab2..03fa174 100644
+index 8e1eab27..03fa1743 100644
 --- a/SonicMania/Objects/SPZ/FilmReel.c
 +++ b/SonicMania/Objects/SPZ/FilmReel.c
 @@ -6,6 +6,7 @@
@@ -5980,7 +6789,7 @@ index 8e1eab2..03fa174 100644
  
                      bool32 controllingMovement = true;
 diff --git a/SonicMania/Objects/SPZ/Funnel.c b/SonicMania/Objects/SPZ/Funnel.c
-index ba129d4..4dcdb83 100644
+index ba129d49..4dcdb83c 100644
 --- a/SonicMania/Objects/SPZ/Funnel.c
 +++ b/SonicMania/Objects/SPZ/Funnel.c
 @@ -6,6 +6,7 @@
@@ -6001,7 +6810,7 @@ index ba129d4..4dcdb83 100644
                              EntityScoreBonus *bonus   = CREATE_ENTITY(ScoreBonus, NULL, self->position.x, self->position.y - 0x180000);
                              bonus->drawGroup          = Zone->objectDrawGroup[1];
 diff --git a/SonicMania/Objects/SPZ/HeavyGunner.c b/SonicMania/Objects/SPZ/HeavyGunner.c
-index b3f60fb..ec80b2d 100644
+index b3f60fba..1267b419 100644
 --- a/SonicMania/Objects/SPZ/HeavyGunner.c
 +++ b/SonicMania/Objects/SPZ/HeavyGunner.c
 @@ -6,12 +6,14 @@
@@ -6027,6 +6836,15 @@ index b3f60fb..ec80b2d 100644
  
      StateMachine_Run(self->stateDraw);
  }
+@@ -235,7 +238,7 @@ void HeavyGunner_DestroyAllMissiles(void)
+ 
+     foreach_active(HeavyGunner, gunner)
+     {
+-        if (gunner != self) {
++        if (gunner != self && (!Desktop_Enabled() || Desktop_BossSameEncounter((Entity *)gunner))) {
+             if (gunner->type == HEAVYGUNNER_MISSILE_F || gunner->type == HEAVYGUNNER_MISSILE) {
+                 RSDK.PlaySfx(HeavyGunner->sfxFlip, false, 0xFF);
+                 gunner->velocity.x = -0x10000;
 @@ -303,7 +306,7 @@ void HeavyGunner_StateManager_SetupArena(void)
      RSDK_THIS(HeavyGunner);
  
@@ -6220,7 +7038,7 @@ index b3f60fb..ec80b2d 100644
  void HeavyGunner_Serialize(void) {}
 +
 diff --git a/SonicMania/Objects/SPZ/LoveTester.c b/SonicMania/Objects/SPZ/LoveTester.c
-index 48c4bae..1272107 100644
+index 48c4bae6..12721079 100644
 --- a/SonicMania/Objects/SPZ/LoveTester.c
 +++ b/SonicMania/Objects/SPZ/LoveTester.c
 @@ -6,6 +6,7 @@
@@ -6241,7 +7059,7 @@ index 48c4bae..1272107 100644
                  if (Player_CheckBadnikTouch(player, self, &LoveTester->hitboxEntry)) {
                      self->activePlayers |= 1 << playerID;
 diff --git a/SonicMania/Objects/SPZ/MicDrop.c b/SonicMania/Objects/SPZ/MicDrop.c
-index 407201b..3a338ab 100644
+index 407201bf..3a338abe 100644
 --- a/SonicMania/Objects/SPZ/MicDrop.c
 +++ b/SonicMania/Objects/SPZ/MicDrop.c
 @@ -6,12 +6,14 @@
@@ -6260,7 +7078,7 @@ index 407201b..3a338ab 100644
      StateMachine_Run(self->state);
  }
 diff --git a/SonicMania/Objects/SPZ/PopcornMachine.c b/SonicMania/Objects/SPZ/PopcornMachine.c
-index 1c12b84..2b4ffa1 100644
+index 1c12b84d..2b4ffa1b 100644
 --- a/SonicMania/Objects/SPZ/PopcornMachine.c
 +++ b/SonicMania/Objects/SPZ/PopcornMachine.c
 @@ -6,6 +6,7 @@
@@ -6325,29 +7143,8 @@ index 1c12b84..2b4ffa1 100644
                  Zone->cameraBoundsB[player->playerID] = self->bounds[player->playerID];
  
              self->state = PopcornMachine_StateController_HandleFinish;
-diff --git a/SonicMania/Objects/SPZ/ShopWindow.c b/SonicMania/Objects/SPZ/ShopWindow.c
-index a2fce09..a02131b 100644
---- a/SonicMania/Objects/SPZ/ShopWindow.c
-+++ b/SonicMania/Objects/SPZ/ShopWindow.c
-@@ -6,6 +6,7 @@
- // ---------------------------------------------------------------------
- 
- #include "Game.h"
-+#include "Desktop.h"
- 
- ObjectShopWindow *ShopWindow;
- 
-@@ -18,7 +19,7 @@ void ShopWindow_Update(void)
-     if (self->silhouette) {
-         foreach_active(Player, player)
-         {
--            EntityShield *shield = RSDK_GET_ENTITY((Player->playerCount + RSDK.GetEntitySlot(player)), Shield);
-+            EntityShield *shield = RSDK_GET_ENTITY((Desktop_PlayerAuxSlot(player,0)), Shield);
-             if (shield->classID == Shield->classID && shield->type == SHIELD_BLUE) {
-                 if (Player_CheckCollisionTouch(player, self, &self->hitboxItem))
-                     shield->forceVisible = Zone->timer & 1;
 diff --git a/SonicMania/Objects/SPZ/SPZ2Outro.c b/SonicMania/Objects/SPZ/SPZ2Outro.c
-index cbc4120..42d09b9 100644
+index cbc41200..42d09b9c 100644
 --- a/SonicMania/Objects/SPZ/SPZ2Outro.c
 +++ b/SonicMania/Objects/SPZ/SPZ2Outro.c
 @@ -6,6 +6,7 @@
@@ -6367,8 +7164,29 @@ index cbc4120..42d09b9 100644
              if (shield->classID == Shield->classID) {
                  player1->shield = SHIELD_NONE;
                  destroyEntity(shield);
+diff --git a/SonicMania/Objects/SPZ/ShopWindow.c b/SonicMania/Objects/SPZ/ShopWindow.c
+index a2fce095..a02131b4 100644
+--- a/SonicMania/Objects/SPZ/ShopWindow.c
++++ b/SonicMania/Objects/SPZ/ShopWindow.c
+@@ -6,6 +6,7 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectShopWindow *ShopWindow;
+ 
+@@ -18,7 +19,7 @@ void ShopWindow_Update(void)
+     if (self->silhouette) {
+         foreach_active(Player, player)
+         {
+-            EntityShield *shield = RSDK_GET_ENTITY((Player->playerCount + RSDK.GetEntitySlot(player)), Shield);
++            EntityShield *shield = RSDK_GET_ENTITY((Desktop_PlayerAuxSlot(player,0)), Shield);
+             if (shield->classID == Shield->classID && shield->type == SHIELD_BLUE) {
+                 if (Player_CheckCollisionTouch(player, self, &self->hitboxItem))
+                     shield->forceVisible = Zone->timer & 1;
 diff --git a/SonicMania/Objects/SPZ/TVPole.c b/SonicMania/Objects/SPZ/TVPole.c
-index d9da038..3dcc6db 100644
+index d9da038c..3dcc6dba 100644
 --- a/SonicMania/Objects/SPZ/TVPole.c
 +++ b/SonicMania/Objects/SPZ/TVPole.c
 @@ -6,11 +6,13 @@
@@ -6386,7 +7204,7 @@ index d9da038..3dcc6db 100644
  
      StateMachine_Run(self->state);
 diff --git a/SonicMania/Objects/SPZ/TVVan.c b/SonicMania/Objects/SPZ/TVVan.c
-index 43157b6..80a2b0b 100644
+index 43157b66..80a2b0bb 100644
 --- a/SonicMania/Objects/SPZ/TVVan.c
 +++ b/SonicMania/Objects/SPZ/TVVan.c
 @@ -6,6 +6,7 @@
@@ -6407,7 +7225,7 @@ index 43157b6..80a2b0b 100644
              player->nextAirState    = StateMachine_None;
              player->nextGroundState = StateMachine_None;
 diff --git a/SonicMania/Objects/SPZ/WeatherMobile.c b/SonicMania/Objects/SPZ/WeatherMobile.c
-index c5f0ba7..b43dc46 100644
+index c5f0ba7b..b43dc464 100644
 --- a/SonicMania/Objects/SPZ/WeatherMobile.c
 +++ b/SonicMania/Objects/SPZ/WeatherMobile.c
 @@ -6,12 +6,14 @@
@@ -6511,7 +7329,7 @@ index c5f0ba7..b43dc46 100644
          self->position.x = (ScreenInfo->position.x + ScreenInfo->center.x) << 16;
          self->position.y = (ScreenInfo->position.y - 48) << 16;
 diff --git a/SonicMania/Objects/SPZ/WeatherTV.c b/SonicMania/Objects/SPZ/WeatherTV.c
-index 50b14fb..ec5420b 100644
+index 50b14fb1..ec5420b3 100644
 --- a/SonicMania/Objects/SPZ/WeatherTV.c
 +++ b/SonicMania/Objects/SPZ/WeatherTV.c
 @@ -6,11 +6,13 @@
@@ -6529,7 +7347,7 @@ index 50b14fb..ec5420b 100644
  
      StateMachine_Run(self->state);
 diff --git a/SonicMania/Objects/SSZ/Bungee.c b/SonicMania/Objects/SSZ/Bungee.c
-index 9b42736..cd25ea4 100644
+index 9b427368..cd25ea4b 100644
 --- a/SonicMania/Objects/SSZ/Bungee.c
 +++ b/SonicMania/Objects/SSZ/Bungee.c
 @@ -6,6 +6,7 @@
@@ -6550,7 +7368,7 @@ index 9b42736..cd25ea4 100644
                      if (abs(player->position.x - self->position.x) < 0x180000 && self->playerY[player->playerID] <= self->position.y
                          && player->position.y >= self->position.y) {
 diff --git a/SonicMania/Objects/SSZ/Dango.c b/SonicMania/Objects/SSZ/Dango.c
-index f216580..cba2466 100644
+index f2165804..cba2466b 100644
 --- a/SonicMania/Objects/SSZ/Dango.c
 +++ b/SonicMania/Objects/SSZ/Dango.c
 @@ -6,12 +6,14 @@
@@ -6569,7 +7387,7 @@ index f216580..cba2466 100644
      StateMachine_Run(self->state);
  
 diff --git a/SonicMania/Objects/SSZ/Firework.c b/SonicMania/Objects/SSZ/Firework.c
-index 874d1dd..125c5a2 100644
+index 874d1dd7..125c5a2b 100644
 --- a/SonicMania/Objects/SSZ/Firework.c
 +++ b/SonicMania/Objects/SSZ/Firework.c
 @@ -6,6 +6,7 @@
@@ -6599,7 +7417,7 @@ index 874d1dd..125c5a2 100644
                  --self->angle;
              else if (player->right)
 diff --git a/SonicMania/Objects/SSZ/GigaMetal.c b/SonicMania/Objects/SSZ/GigaMetal.c
-index c5346ca..7e2bb8f 100644
+index c5346ca8..a5f94b70 100644
 --- a/SonicMania/Objects/SSZ/GigaMetal.c
 +++ b/SonicMania/Objects/SSZ/GigaMetal.c
 @@ -6,6 +6,7 @@
@@ -6683,8 +7501,24 @@ index c5346ca..7e2bb8f 100644
  
      self->velocity.y += 0x1000;
      self->position.y += self->velocity.y;
+@@ -1014,6 +1023,7 @@ void GigaMetal_StateHead_FiringLaser(void)
+ 
+             foreach_active(GigaMetal, laser)
+             {
++                if(Desktop_Enabled()&&!Desktop_BossSameEncounter((Entity*)laser))continue;
+                 if (laser->state == GigaMetal_State_Laser) {
+                     laser->drawFX |= FX_SCALE;
+                     laser->alpha = 0xA0;
+@@ -1026,6 +1036,7 @@ void GigaMetal_StateHead_FiringLaser(void)
+ 
+             foreach_active(GigaMetal, arm)
+             {
++                if(Desktop_Enabled()&&!Desktop_BossSameEncounter((Entity*)arm))continue;
+                 if (arm->state == GigaMetal_StateArm_Idle_Behind) {
+                     arm->angle = arm->body->angle;
+                     if (arm->mainAnimator.animationID == GIGAMETAL_ARMBACK)
 diff --git a/SonicMania/Objects/SSZ/HotaruHiWatt.c b/SonicMania/Objects/SSZ/HotaruHiWatt.c
-index 6ed38c7..4d03bf8 100644
+index 6ed38c72..4d03bf81 100644
 --- a/SonicMania/Objects/SSZ/HotaruHiWatt.c
 +++ b/SonicMania/Objects/SSZ/HotaruHiWatt.c
 @@ -6,12 +6,14 @@
@@ -6836,7 +7670,7 @@ index 6ed38c7..4d03bf8 100644
  
      if (self->position.x >= HotaruHiWatt->boundsR) {
 diff --git a/SonicMania/Objects/SSZ/Kabasira.c b/SonicMania/Objects/SSZ/Kabasira.c
-index b1c7f54..d834c05 100644
+index b1c7f542..d834c05e 100644
 --- a/SonicMania/Objects/SSZ/Kabasira.c
 +++ b/SonicMania/Objects/SSZ/Kabasira.c
 @@ -6,12 +6,14 @@
@@ -6854,8 +7688,76 @@ index b1c7f54..d834c05 100644
  
      StateMachine_Run(self->state);
  }
+diff --git a/SonicMania/Objects/SSZ/MSBomb.c b/SonicMania/Objects/SSZ/MSBomb.c
+index 16b02cf4..9757b2eb 100644
+--- a/SonicMania/Objects/SSZ/MSBomb.c
++++ b/SonicMania/Objects/SSZ/MSBomb.c
+@@ -6,6 +6,7 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ #if MANIA_USE_PLUS
+ ObjectMSBomb *MSBomb;
+@@ -14,6 +15,11 @@ void MSBomb_Update(void)
+ {
+     RSDK_THIS(MSBomb);
+ 
++    if (Desktop_ItemHeld(self))
++        return;
++
++    int desktopSpeed=Desktop_GigaBombSpeed();
++    if(desktopSpeed&&(self->state==MSBomb_State_EnterBomb||self->state==MSBomb_State_Bouncing))self->velocity.x=desktopSpeed;
+     RSDK.ProcessAnimation(&self->animator);
+ 
+     StateMachine_Run(self->state);
+@@ -166,7 +172,7 @@ void MSBomb_State_Bouncing(void)
+         foreach_active(Player, player)
+         {
+             if (Player_CheckCollisionTouch(player, self, &self->hitbox)) {
+-                if (Player_Hurt(player, self))
++                if (Player_Hurt(player, self)&&!Desktop_GigaHurt(player))
+                     player->velocity.x = abs(player->velocity.x) + Zone->autoScrollSpeed;
+ 
+                 CREATE_ENTITY(Explosion, INT_TO_VOID(EXPLOSION_ENEMY), self->position.x, self->position.y);
+diff --git a/SonicMania/Objects/SSZ/MSHologram.c b/SonicMania/Objects/SSZ/MSHologram.c
+index 9fe04f64..31c8805c 100644
+--- a/SonicMania/Objects/SSZ/MSHologram.c
++++ b/SonicMania/Objects/SSZ/MSHologram.c
+@@ -6,12 +6,14 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectMSHologram *MSHologram;
+ 
+ void MSHologram_Update(void)
+ {
+     RSDK_THIS(MSHologram);
++    if (Desktop_ItemHeld(self)) return;
+ 
+     self->angle = (self->angle + 4) & 0xFF;
+ 
+@@ -136,12 +138,12 @@ void MSHologram_State_Explode(void)
+         self->state     = MSHologram_State_Destroyed;
+ 
+         for (int32 i = 0; i < 16; ++i) {
+-            int32 x               = self->position.x + RSDK.Rand(0x800000, 0xE00000);
+-            int32 y               = self->position.y - RSDK.Rand(0x200000, 0x800000);
++            int32 x               = self->position.x + (Desktop_Enabled()?RSDK.Rand(-0x180000,0x180000):RSDK.Rand(0x800000,0xE00000));
++            int32 y               = self->position.y - (Desktop_Enabled()?RSDK.Rand(0x300000,0x500000):RSDK.Rand(0x200000,0x800000));
+             EntityAnimals *animal = CREATE_ENTITY(Animals, INT_TO_VOID(RSDK.Rand(1, 12)), x, y);
+             animal->updateRange.x = 0x1000000;
+             animal->updateRange.y = 0x1000000;
+-            animal->behaviour     = ANIMAL_BEHAVE_FOLLOW;
++            animal->behaviour     = Desktop_Enabled()?ANIMAL_BEHAVE_FREE:ANIMAL_BEHAVE_FOLLOW;
+         }
+     }
+ }
 diff --git a/SonicMania/Objects/SSZ/MetalSonic.c b/SonicMania/Objects/SSZ/MetalSonic.c
-index e220442..5c761b5 100644
+index e2204421..5c761b50 100644
 --- a/SonicMania/Objects/SSZ/MetalSonic.c
 +++ b/SonicMania/Objects/SSZ/MetalSonic.c
 @@ -6,6 +6,7 @@
@@ -7062,76 +7964,8 @@ index e220442..5c761b5 100644
  
      bool32 metalInvincibile = false;
      foreach_active(MetalSonic, metal)
-diff --git a/SonicMania/Objects/SSZ/MSBomb.c b/SonicMania/Objects/SSZ/MSBomb.c
-index 16b02cf..9757b2e 100644
---- a/SonicMania/Objects/SSZ/MSBomb.c
-+++ b/SonicMania/Objects/SSZ/MSBomb.c
-@@ -6,6 +6,7 @@
- // ---------------------------------------------------------------------
- 
- #include "Game.h"
-+#include "Desktop.h"
- 
- #if MANIA_USE_PLUS
- ObjectMSBomb *MSBomb;
-@@ -14,6 +15,11 @@ void MSBomb_Update(void)
- {
-     RSDK_THIS(MSBomb);
- 
-+    if (Desktop_ItemHeld(self))
-+        return;
-+
-+    int desktopSpeed=Desktop_GigaBombSpeed();
-+    if(desktopSpeed&&(self->state==MSBomb_State_EnterBomb||self->state==MSBomb_State_Bouncing))self->velocity.x=desktopSpeed;
-     RSDK.ProcessAnimation(&self->animator);
- 
-     StateMachine_Run(self->state);
-@@ -166,7 +172,7 @@ void MSBomb_State_Bouncing(void)
-         foreach_active(Player, player)
-         {
-             if (Player_CheckCollisionTouch(player, self, &self->hitbox)) {
--                if (Player_Hurt(player, self))
-+                if (Player_Hurt(player, self)&&!Desktop_GigaHurt(player))
-                     player->velocity.x = abs(player->velocity.x) + Zone->autoScrollSpeed;
- 
-                 CREATE_ENTITY(Explosion, INT_TO_VOID(EXPLOSION_ENEMY), self->position.x, self->position.y);
-diff --git a/SonicMania/Objects/SSZ/MSHologram.c b/SonicMania/Objects/SSZ/MSHologram.c
-index 9fe04f6..31c8805 100644
---- a/SonicMania/Objects/SSZ/MSHologram.c
-+++ b/SonicMania/Objects/SSZ/MSHologram.c
-@@ -6,12 +6,14 @@
- // ---------------------------------------------------------------------
- 
- #include "Game.h"
-+#include "Desktop.h"
- 
- ObjectMSHologram *MSHologram;
- 
- void MSHologram_Update(void)
- {
-     RSDK_THIS(MSHologram);
-+    if (Desktop_ItemHeld(self)) return;
- 
-     self->angle = (self->angle + 4) & 0xFF;
- 
-@@ -136,12 +138,12 @@ void MSHologram_State_Explode(void)
-         self->state     = MSHologram_State_Destroyed;
- 
-         for (int32 i = 0; i < 16; ++i) {
--            int32 x               = self->position.x + RSDK.Rand(0x800000, 0xE00000);
--            int32 y               = self->position.y - RSDK.Rand(0x200000, 0x800000);
-+            int32 x               = self->position.x + (Desktop_Enabled()?RSDK.Rand(-0x180000,0x180000):RSDK.Rand(0x800000,0xE00000));
-+            int32 y               = self->position.y - (Desktop_Enabled()?RSDK.Rand(0x300000,0x500000):RSDK.Rand(0x200000,0x800000));
-             EntityAnimals *animal = CREATE_ENTITY(Animals, INT_TO_VOID(RSDK.Rand(1, 12)), x, y);
-             animal->updateRange.x = 0x1000000;
-             animal->updateRange.y = 0x1000000;
--            animal->behaviour     = ANIMAL_BEHAVE_FOLLOW;
-+            animal->behaviour     = Desktop_Enabled()?ANIMAL_BEHAVE_FREE:ANIMAL_BEHAVE_FOLLOW;
-         }
-     }
- }
 diff --git a/SonicMania/Objects/SSZ/SilverSonic.c b/SonicMania/Objects/SSZ/SilverSonic.c
-index 71ee6fb..d18d72c 100644
+index 71ee6fbd..d18d72cd 100644
 --- a/SonicMania/Objects/SSZ/SilverSonic.c
 +++ b/SonicMania/Objects/SSZ/SilverSonic.c
 @@ -6,6 +6,7 @@
@@ -7222,7 +8056,7 @@ index 71ee6fb..d18d72c 100644
          if (Zone->timer & 4) {
              int32 x = self->position.x + RSDK.Rand(-0x100000, 0x100000);
 diff --git a/SonicMania/Objects/TMZ/CrimsonEye.c b/SonicMania/Objects/TMZ/CrimsonEye.c
-index d20be60..85275a4 100644
+index d20be604..85275a46 100644
 --- a/SonicMania/Objects/TMZ/CrimsonEye.c
 +++ b/SonicMania/Objects/TMZ/CrimsonEye.c
 @@ -6,12 +6,14 @@
@@ -7296,7 +8130,7 @@ index d20be60..85275a4 100644
      if (showGizmos() && self->type == CRIMSONEYE_CONTAINER) {
          RSDK_DRAWING_OVERLAY(true);
 diff --git a/SonicMania/Objects/TMZ/FlasherMKII.c b/SonicMania/Objects/TMZ/FlasherMKII.c
-index f2a80fd..426f71e 100644
+index f2a80fd5..426f71e0 100644
 --- a/SonicMania/Objects/TMZ/FlasherMKII.c
 +++ b/SonicMania/Objects/TMZ/FlasherMKII.c
 @@ -6,12 +6,14 @@
@@ -7315,7 +8149,7 @@ index f2a80fd..426f71e 100644
      RSDK.ProcessAnimation(&self->animator);
  
 diff --git a/SonicMania/Objects/TMZ/LaunchSpring.c b/SonicMania/Objects/TMZ/LaunchSpring.c
-index ac1c1ac..7545f78 100644
+index ac1c1acf..7545f782 100644
 --- a/SonicMania/Objects/TMZ/LaunchSpring.c
 +++ b/SonicMania/Objects/TMZ/LaunchSpring.c
 @@ -6,6 +6,7 @@
@@ -7336,7 +8170,7 @@ index ac1c1ac..7545f78 100644
                  RSDK.PlaySfx(LaunchSpring->sfxGrab, false, 255);
                  RSDK.SetSpriteAnimation(player->aniFrames, ANI_JUMP, &player->animator, false, 0);
 diff --git a/SonicMania/Objects/TMZ/PopOut.c b/SonicMania/Objects/TMZ/PopOut.c
-index 382cb53..06c44f9 100644
+index 382cb530..06c44f9c 100644
 --- a/SonicMania/Objects/TMZ/PopOut.c
 +++ b/SonicMania/Objects/TMZ/PopOut.c
 @@ -146,7 +146,7 @@ void PopOut_Create(void *data)
@@ -7348,29 +8182,8 @@ index 382cb53..06c44f9 100644
              self->childType = (child->type & 1) ? POPOUT_CHILD_SPRING_RED : POPOUT_CHILD_SPRING_YELLOW;
              RSDK.SetSpriteAnimation(PopOut->aniFrames, 1, &self->childAnimator, true, self->childType);
          }
-diff --git a/SonicMania/Objects/TMZ/TeeterTotter.c b/SonicMania/Objects/TMZ/TeeterTotter.c
-index e1edabb..bb33ec8 100644
---- a/SonicMania/Objects/TMZ/TeeterTotter.c
-+++ b/SonicMania/Objects/TMZ/TeeterTotter.c
-@@ -6,6 +6,7 @@
- // ---------------------------------------------------------------------
- 
- #include "Game.h"
-+#include "Desktop.h"
- 
- ObjectTeeterTotter *TeeterTotter;
- 
-@@ -96,7 +97,7 @@ int32 TeeterTotter_CheckPlayerCollisions(void)
-                 }
- 
-                 if (Player_CheckCollisionBox(player, self, &self->hitbox) == C_TOP) {
--                    if (!player->sidekick)
-+                    if ((!player->sidekick || Desktop_IsControlled(player)))
-                         heaviestSegment = s;
- 
-                     stoodSegmentIDs[playerID] = s;
 diff --git a/SonicMania/Objects/TMZ/TMZCable.c b/SonicMania/Objects/TMZ/TMZCable.c
-index 58b3892..058900a 100644
+index 58b38926..058900a9 100644
 --- a/SonicMania/Objects/TMZ/TMZCable.c
 +++ b/SonicMania/Objects/TMZ/TMZCable.c
 @@ -6,12 +6,14 @@
@@ -7402,8 +8215,29 @@ index 58b3892..058900a 100644
  }
  
  void TMZCable_Create(void *data)
+diff --git a/SonicMania/Objects/TMZ/TeeterTotter.c b/SonicMania/Objects/TMZ/TeeterTotter.c
+index e1edabbf..bb33ec8e 100644
+--- a/SonicMania/Objects/TMZ/TeeterTotter.c
++++ b/SonicMania/Objects/TMZ/TeeterTotter.c
+@@ -6,6 +6,7 @@
+ // ---------------------------------------------------------------------
+ 
+ #include "Game.h"
++#include "Desktop.h"
+ 
+ ObjectTeeterTotter *TeeterTotter;
+ 
+@@ -96,7 +97,7 @@ int32 TeeterTotter_CheckPlayerCollisions(void)
+                 }
+ 
+                 if (Player_CheckCollisionBox(player, self, &self->hitbox) == C_TOP) {
+-                    if (!player->sidekick)
++                    if ((!player->sidekick || Desktop_IsControlled(player)))
+                         heaviestSegment = s;
+ 
+                     stoodSegmentIDs[playerID] = s;
 diff --git a/SonicMania/Objects/TMZ/WallBumper.c b/SonicMania/Objects/TMZ/WallBumper.c
-index 3fb4ef7..16cc328 100644
+index 3fb4ef73..16cc3283 100644
 --- a/SonicMania/Objects/TMZ/WallBumper.c
 +++ b/SonicMania/Objects/TMZ/WallBumper.c
 @@ -6,10 +6,11 @@
@@ -7419,28 +8253,3 @@ index 3fb4ef7..16cc328 100644
  
  void WallBumper_LateUpdate(void) {}
  
-
-diff --git a/SonicMania/Objects/PGZ/Woodrow.h b/SonicMania/Objects/PGZ/Woodrow.h
-index 42110031..5ce37f24 100644
---- a/SonicMania/Objects/PGZ/Woodrow.h
-+++ b/SonicMania/Objects/PGZ/Woodrow.h
-@@ -31,6 +31,10 @@ struct EntityWoodrow {
-     int32 rangeMask;
-     Vector2 startPos;
-     uint8 startDir;
-+    uint8 desktopTree;
-+    uint8 desktopBombDelay[3];
-+    uint8 desktopBombNext;
-+    uint8 desktopFadeTicks;
-     EntityWoodrow *parent;
-     Animator animator;
- };
-@@ -63,6 +67,8 @@ void Woodrow_State_Idle(void);
- void Woodrow_State_MoveUp(void);
- void Woodrow_State_MoveDown(void);
- void Woodrow_State_Bomb(void);
-+void Woodrow_State_DesktopFade(void);
-+void Woodrow_State_DesktopBombFade(void);
- void Woodrow_State_BombSpawner(void);
- 
- #endif //! OBJ_WOODROW_H

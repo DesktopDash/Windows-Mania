@@ -8,16 +8,13 @@ static void desktopControllerTransform(EntityPlayer*p,RSDKControllerState*c){
 static void opponentQueueRespawn(EntityPlayer*p){
  int n=opponentIndexFor(p);if(n<0||opponents[n].waitingRespawn)return;
  opponents[n].waitingRespawn=1;opponents[n].respawnAge=0;opponents[n].dying=0;
- p->deathType=0;p->rings=0;p->superState=SUPERSTATE_NONE;p->superBlendState=p->superBlendAmount=0;p->isTransforming=false;p->interaction=false;p->onGround=false;
- p->state=Player_State_Static;p->nextAirState=p->nextGroundState=StateMachine_None;
- p->velocity=(Vector2){0,-fixed(6)};p->groundVel=0;p->blinkTimer=p->invincibleTimer=0;p->visible=true;
- Player_ChangeCharacter(p,p->characterID);RSDK.SetSpriteAnimation(p->aniFrames,ANI_DIE,&p->animator,true,0);RSDK.PlaySfx(Player->sfxHurt,false,255);
+ desktopDeathPresentation(p);
  logLine("MULTIPLAYER controlled opponent down; waiting for encounter end");
 }
 static int opponentWaitingBefore(EntityPlayer*p){
  int n=opponentIndexFor(p);if(n<0||!opponents[n].waitingRespawn)return 0;
- p->state=Player_State_Static;p->interaction=false;p->deathType=0;
- if(++opponents[n].respawnAge<90){p->position.y+=p->velocity.y;p->velocity.y+=0x3800;p->visible=p->position.y<fixed(worldH+64);}else p->visible=false;
+ p->state=p->animator.animationID==ANI_DROWN?Player_State_Drown:Player_State_Death;p->interaction=false;p->deathType=0;
+ if(++opponents[n].respawnAge<90){desktopDeathMotion(p);p->visible=p->position.y<fixed(worldH+64);}else p->visible=false;
  return 1;
 }
 static void opponentRespawnTick(void){

@@ -4,7 +4,7 @@ static Vector2 amoebaEntry[DESKTOP_ACTOR_COUNT],amoebaEntryTarget[DESKTOP_ACTOR_
 static void amoebaActivate(void);
 static double amoebaTravelScale;
 static int amoebaBossEntity(Entity*e){
- if(!e||boss.kind!=15)return 0;
+ if(!e||boss.kind!=15||!chaosSame(e))return 0;
  if(AmoebaDroid&&e->classID==AmoebaDroid->classID)return 1;
  int slot=RSDK.GetEntitySlot(e);
  if(slot>=amoebaPoolSlot&&slot<amoebaPoolSlot+amoebaPoolCount&&ChemicalPool&&e->classID==ChemicalPool->classID)return 1;

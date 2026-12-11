@@ -171,3 +171,40 @@ int Desktop_NativeOpeningBar(EntityBreakBar*,int);
 int Desktop_NativeShiftParty(EntityPlayer*,int,int);
 
 int Desktop_BossTargetAlive(EntityPlayer*);
+
+int Desktop_LevelObjectSuspended(void*);
+
+int Desktop_CPZPlatformBegin(void*);
+void Desktop_CPZPlatformEnd(int);
+
+void Desktop_TwistedTubeChild(void*,void*);
+
+int Desktop_ChemicalPoolUpdate(void*);
+void Desktop_CPZObjectCreated(void*);
+void Desktop_CPZReagentChild(void*,void*);
+int Desktop_CPZReagentPoolAllowed(void*,void*);
+
+int Desktop_CPZSyringeLinked(void*,void*);
+void* Desktop_CPZTransportTarget(void*,int);
+void Desktop_CPZTransportTouch(void*);
+
+void Desktop_CPZTwistedExit(void*);
+
+int Desktop_DebugInput(void);
+
+int Desktop_CPZSyringeLiquid(void*);
+
+
+int Desktop_ChemicalBallUpdate(void*);
+int Desktop_ChemicalBallDraw(void*);
+
+uint16 Desktop_TerrainGetTile(void*,uint16,int,int);
+void Desktop_TerrainSetTile(void*,uint16,int,int,uint16);
+void*Desktop_TerrainDebris(void*,void*,int,int);
+int Desktop_TerrainDrawTile(void*,uint16);
+
+void*Desktop_ZipLinePrevious(void*);
+
+void Desktop_ZipLineDrawBounds(void*);
+
+int Desktop_BossSameEncounter(Entity*);

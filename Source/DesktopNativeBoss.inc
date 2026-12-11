@@ -23,18 +23,19 @@ static void nativeBossTick(void){if(!nativeBossParentActive())return;nativeBossW
  if(!boss.finish&&nativeBossParent->ready){for(int i=0;i<DESKTOP_PARTY_COUNT;i++)if(nativeBossParent->players[i].dead&&coopRoster[nativeBossSlots[i]]&&!coopDead[nativeBossSlots[i]])coopDeath(RSDK_GET_ENTITY(nativeBossSlots[i],Player));}if(nativeBossParent->lost&&!boss.finish){int slot=nativeBossParent->kind==23?nativeBossSlots[0]:0;removeBosses();RSDK_GET_ENTITY(slot,Player)->deathType=PLAYER_DEATH_DIE_USESFX;return;}if(nativeBossParent->won&&!boss.finish){for(int i=0;i<DESKTOP_PARTY_COUNT;i++){int slot=nativeBossSlots[i];EntityPlayer*p=RSDK_GET_ENTITY(slot,Player);if(nativeBossParent->players[i].present&&!nativeBossParent->players[i].dead&&p->classID==Player->classID)p->interaction=true;}bossFinish();}if(nativeBossProcess&&WaitForSingleObject(nativeBossProcess,0)==WAIT_OBJECT_0&&!boss.finish){DWORD code=0;GetExitCodeProcess(nativeBossProcess,&code);char why[100];snprintf(why,sizeof(why),"NATIVE scene worker ended code=%lx; restoring party",code);logLine(why);removeBosses();}
 }
 static void nativeBossDraw(void){if(!nativeBossParentActive()||!nativeBossParent->sequence)return;NativeBossBridge*b=nativeBossParent;int seq=b->sequence,front=b->front,w=b->width,h=b->height;if(front<0||front>1||w*h>NATIVE_BOSS_CAPACITY||w<=0||h<=0)return;static unsigned short copy[NATIVE_BOSS_CAPACITY],scratch[NATIVE_BOSS_CAPACITY];static int cachedW,cachedH;int stable=0;for(int attempt=0;attempt<2&&!stable;attempt++){seq=b->sequence;front=b->front;memcpy(scratch,b->pixels[front],w*h*2);MemoryBarrier();stable=seq==b->sequence;if(stable){memcpy(copy,scratch,w*h*2);cachedW=w;cachedH=h;nativeBossReceived=seq;}}if(!nativeBossReceived)return;w=cachedW;h=cachedH;int zoom=b->kind==23?2:1,dw=w*zoom,dh=h*zoom;int l=bossWindowRect.left,t=bossWindowRect.top,alpha=boss.finish?MIN(255,boss.finish*255/24):boss.entryTicks*255/24;if(alpha<=0)return;
- // Fully visible native scenes are already RGB565: copy their rows directly.
- // Keep the compositing path for entry/exit fades and doubled Tornado scenes.
- if(alpha>=255&&zoom==1){
-  int left=MAX(0,l-3),right=MIN(worldW,l+dw+3),top=MAX(0,t-3),bottom=MIN(worldH,t+dh+3);
-  for(int y=top;y<bottom;y++){
-   uint16*dst=ScreenInfo->frameBuffer+y*ScreenInfo->pitch;
-   if(y<t||y>=t+dh){for(int x=left;x<right;x++)dst[x]=0x52AA;continue;}
-   int a=MAX(left,l),b=MIN(right,l+dw);
-   for(int x=left;x<a;x++)dst[x]=0x52AA;
-   if(b>a)memcpy(dst+a,copy+(y-t)*w+a-l,(b-a)*2);
-   for(int x=MAX(left,b);x<right;x++)dst[x]=0x52AA;
-  }
+ // Fully visible native scenes keep their RGB565 colors. Duplicate native
+ // rows/pixels for doubled scenes; entry and exit fades keep alpha compositing.
+  static int reference=-1;if(reference<0)reference=testMode&&getenv("DESKTOP_MANIA_REFERENCE_BOSS_RENDER")!=NULL;
+  if(alpha>=255&&(!reference||zoom==1)){
+   int left=MAX(0,l-3),right=MIN(worldW,l+dw+3),top=MAX(0,t-3),bottom=MIN(worldH,t+dh+3),lastSource=-1;
+   for(int y=top;y<bottom;y++){
+    uint16*dst=ScreenInfo->frameBuffer+y*ScreenInfo->pitch;
+    if(y<t||y>=t+dh){for(int x=left;x<right;x++)dst[x]=0x52AA;lastSource=-1;continue;}
+    int sourceY=(y-t)/zoom;if(sourceY==lastSource){memcpy(dst+left,dst-ScreenInfo->pitch+left,MAX(0,right-left)*2);continue;}lastSource=sourceY;
+    int a=MAX(left,l),b=MIN(right,l+dw);for(int x=left;x<a;x++)dst[x]=0x52AA;
+    if(b>a){const uint16*row=copy+sourceY*w;if(zoom==1)memcpy(dst+a,row+a-l,(b-a)*2);else for(int x=a;x<b;){int sx=(x-l)/zoom,end=MIN(b,l+(sx+1)*zoom);uint16 color=row[sx];do{dst[x++]=color;}while(x<end);}}
+    for(int x=MAX(left,b);x<right;x++)dst[x]=0x52AA;
+   }
  }else{
  for(int y=-3;y<dh+3;y++)for(int x=-3;x<dw+3;x++){int sx=l+x,sy=t+y;if(sx<0||sy<0||sx>=worldW||sy>=worldH)continue;int n=sy*ScreenInfo->pitch+sx;unsigned short c=x<0||y<0||x>=dw||y>=dh?0x52AA:copy[(y/zoom)*w+x/zoom];unsigned rgb=colors565[c];if(alpha<255){int r=((rgb>>16)&255)*alpha/255,g=((rgb>>8)&255)*alpha/255,blue=(rgb&255)*alpha/255;c=(r>>3)<<11|(g>>2)<<5|(blue>>3);compositePixels[n]=(unsigned)alpha<<24|r<<16|g<<8|blue;composite565[n]=c;hasCompositePixels=1;}ScreenInfo->frameBuffer[n]=c;}
  }
@@ -46,22 +47,22 @@ static int nativeBossDeathAge[DESKTOP_ACTOR_COUNT];
 static void nativeBossDeath(EntityPlayer*p,int i){
  if(nativeBossDeathAge[i])return;
  nativeBossDeathAge[i]=1;nativeBossChild->players[i].dead=1;
- int drown=p->deathType==PLAYER_DEATH_DROWN||p->state==Player_State_Drown;
+ int drown=p->deathType==PLAYER_DEATH_DROWN||p->state==Player_State_Drown;int sound=drown?p->state!=Player_State_Drown:p->deathType==PLAYER_DEATH_DIE_USESFX;
  p->deathType=0;p->rings=0;p->shield=SHIELD_NONE;p->interaction=false;p->onGround=false;
- p->state=Player_State_Static;p->nextAirState=p->nextGroundState=StateMachine_None;
+ p->underwater=0;p->drownTimer=0;p->state=drown?Player_State_Drown:Player_State_Death;p->nextAirState=p->nextGroundState=StateMachine_None;
  p->superState=SUPERSTATE_NONE;p->superBlendState=p->superBlendAmount=0;p->isTransforming=false;
  Player_ChangeCharacter(p,p->characterID);p->inkEffect=INK_NONE;p->alpha=255;p->blinkTimer=0;
  p->visible=true;p->active=ACTIVE_NORMAL;p->drawGroup=Zone->playerDrawGroup[1];
  p->velocity=(Vector2){0,drown?0:-0x68000};p->gravityStrength=drown?0x1000:0x3800;
- p->rotation=0;p->drawFX=FX_FLIP;RSDK.SetSpriteAnimation(p->aniFrames,ANI_DIE,&p->animator,true,0);
- RSDK.PlaySfx(drown&&Water?Water->sfxDrown:Player->sfxHurt,false,255);
+ p->rotation=0;p->drawFX=FX_FLIP;RSDK.SetSpriteAnimation(p->aniFrames,drown?ANI_DROWN:ANI_DIE,&p->animator,true,0);
+ if(sound)RSDK.PlaySfx(drown&&Water?Water->sfxDrown:Player->sfxHurt,false,255);
 }
 int Desktop_NativeBossPlayerBefore(EntityPlayer*p){
  if(!nativeBossMode()||!nativeBossChild||!nativeBossChild->ready)return 0;
  int i=RSDK.GetEntitySlot(p);if(i<0||i>=DESKTOP_PARTY_COUNT||!nativeBossChild->players[i].present)return 0;
  if(!nativeBossChild->players[i].dead&&p->position.y>fixed((nativeBossChild->kind==29?nativeBossStageSize.y:Zone->cameraBoundsB[0])+32))p->deathType=PLAYER_DEATH_DIE_USESFX;
  if(nativeBossChild->players[i].dead||p->deathType||p->state==Player_State_Death||p->state==Player_State_Drown){
-  nativeBossDeath(p,i);p->deathType=0;p->state=Player_State_Static;p->interaction=false;return 1;
+  nativeBossDeath(p,i);p->deathType=0;p->state=p->animator.animationID==ANI_DROWN?Player_State_Drown:Player_State_Death;p->interaction=false;return 1;
  }
  if(nativeBossFixtureExit){p->position=nativeBossFixturePos[i];p->velocity=(Vector2){0,0};p->state=Player_State_Static;return 1;}
  return 0;

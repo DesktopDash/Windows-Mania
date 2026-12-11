@@ -7,7 +7,7 @@ static struct{int riding,interaction,drawGroup,grounded;Vector2 entry;}diveCrew[
 static int diveRiderAlive(int s){EntityPlayer*p=RSDK_GET_ENTITY(s,Player);int n=opponentIndexFor(p);return diveCrew[s].riding&&p->classID==Player->classID&&!p->deathType&&!coopDead[s]&&(n<0||!opponents[n].dying)&&p->state!=Player_State_Death&&p->state!=Player_State_Drown;}
 int Desktop_DiveActive(void){return ready&&boss.kind==22;}
 static int diveEntity(Entity*e){
- if(boss.kind!=22||!e||!e->classID)return 0;
+ if(boss.kind!=22||!e||!e->classID||!chaosSame(e))return 0;
  if((DiveEggman&&e->classID==DiveEggman->classID)||(ScrewMobile&&e->classID==ScrewMobile->classID)||(Whirlpool&&e->classID==Whirlpool->classID)||(Water&&e->classID==Water->classID))return 1;
  return RSDK.GetEntitySlot(e)==diveStarter&&Button&&e->classID==Button->classID;
 }

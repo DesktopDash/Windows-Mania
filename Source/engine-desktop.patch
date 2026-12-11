@@ -423,7 +423,7 @@ index cb1913f..dddd382 100644
  bool32 LoadVideo(const char *filename, double startDelay, bool32 (*skipCallback)());
  void ProcessVideo();
 diff --git a/RSDKv5/RSDK/Scene/Object.cpp b/RSDKv5/RSDK/Scene/Object.cpp
-index 95a89de..049b58a 100644
+index 95a89de..8159b41 100644
 --- a/RSDKv5/RSDK/Scene/Object.cpp
 +++ b/RSDKv5/RSDK/Scene/Object.cpp
 @@ -1,6 +1,8 @@
@@ -435,61 +435,88 @@ index 95a89de..049b58a 100644
  
  #if RETRO_REV0U
  #include "Legacy/ObjectLegacy.cpp"
-@@ -448,7 +450,7 @@ void RSDK::ProcessObjects()
+@@ -342,6 +344,14 @@ void RSDK::InitObjects()
+     if (!cameraCount)
+         AddCamera(&screens[0].position, TO_FIXED(screens[0].center.x), TO_FIXED(screens[0].center.y), false);
+ }
++#if RSDK_USE_DESKTOP
++static uint16 *desktopBossOwners;
++static void (*desktopBossEvent)(int,int);
++extern "C" __declspec(dllexport) void Desktop_SetBossContextHooks(uint16 *owners,void(*event)(int,int)){desktopBossOwners=owners;desktopBossEvent=event;}
++#define DESKTOP_BOSS_EVENT(event) {int slot=sceneInfo.entitySlot;bool scoped=desktopBossOwners&&slot>=0&&slot<ENTITY_COUNT&&desktopBossOwners[slot]&&desktopBossEvent;if(scoped)desktopBossEvent(1,slot);objectClassList[stageObjectIDs[sceneInfo.entity->classID]].event();if(scoped)desktopBossEvent(0,slot);}
++#else
++#define DESKTOP_BOSS_EVENT(event) objectClassList[stageObjectIDs[sceneInfo.entity->classID]].event()
++#endif
+ void RSDK::ProcessObjects()
+ {
+     for (int32 i = 0; i < DRAWGROUP_COUNT; ++i) drawGroups[i].entityCount = 0;
+@@ -448,8 +458,8 @@ void RSDK::ProcessObjects()
              }
  
              if (sceneInfo.entity->inRange) {
 -                if (objectClassList[stageObjectIDs[sceneInfo.entity->classID]].update)
+-                    objectClassList[stageObjectIDs[sceneInfo.entity->classID]].update();
 +                if (Desktop_BackgroundEntityAllowed(sceneInfo.entity->classID) && objectClassList[stageObjectIDs[sceneInfo.entity->classID]].update)
-                     objectClassList[stageObjectIDs[sceneInfo.entity->classID]].update();
++                    DESKTOP_BOSS_EVENT(update);
  
                  if (sceneInfo.entity->drawGroup < DRAWGROUP_COUNT)
-@@ -489,7 +491,7 @@ void RSDK::ProcessObjects()
+                     drawGroups[sceneInfo.entity->drawGroup].entries[drawGroups[sceneInfo.entity->drawGroup].entityCount++] = sceneInfo.entitySlot;
+@@ -489,8 +499,8 @@ void RSDK::ProcessObjects()
          sceneInfo.entity = &objectEntityList[e];
  
          if (sceneInfo.entity->inRange) {
 -            if (objectClassList[stageObjectIDs[sceneInfo.entity->classID]].lateUpdate)
+-                objectClassList[stageObjectIDs[sceneInfo.entity->classID]].lateUpdate();
 +            if (Desktop_BackgroundEntityAllowed(sceneInfo.entity->classID) && objectClassList[stageObjectIDs[sceneInfo.entity->classID]].lateUpdate)
-                 objectClassList[stageObjectIDs[sceneInfo.entity->classID]].lateUpdate();
++                DESKTOP_BOSS_EVENT(lateUpdate);
          }
  
-@@ -527,7 +529,7 @@ void RSDK::ProcessPausedObjects()
+         sceneInfo.entity->onScreen = 0;
+@@ -527,8 +537,8 @@ void RSDK::ProcessPausedObjects()
  
          if (sceneInfo.entity->classID) {
              if (sceneInfo.entity->active == ACTIVE_ALWAYS || sceneInfo.entity->active == ACTIVE_PAUSED) {
 -                if (objectClassList[stageObjectIDs[sceneInfo.entity->classID]].update)
+-                    objectClassList[stageObjectIDs[sceneInfo.entity->classID]].update();
 +                if (Desktop_BackgroundEntityAllowed(sceneInfo.entity->classID) && objectClassList[stageObjectIDs[sceneInfo.entity->classID]].update)
-                     objectClassList[stageObjectIDs[sceneInfo.entity->classID]].update();
++                    DESKTOP_BOSS_EVENT(update);
  
                  if (sceneInfo.entity->drawGroup < DRAWGROUP_COUNT)
-@@ -550,7 +552,7 @@ void RSDK::ProcessPausedObjects()
+                     drawGroups[sceneInfo.entity->drawGroup].entries[drawGroups[sceneInfo.entity->drawGroup].entityCount++] = sceneInfo.entitySlot;
+@@ -550,8 +560,8 @@ void RSDK::ProcessPausedObjects()
          sceneInfo.entity = &objectEntityList[e];
  
          if (sceneInfo.entity->active == ACTIVE_ALWAYS || sceneInfo.entity->active == ACTIVE_PAUSED) {
 -            if (objectClassList[stageObjectIDs[sceneInfo.entity->classID]].lateUpdate)
+-                objectClassList[stageObjectIDs[sceneInfo.entity->classID]].lateUpdate();
 +            if (Desktop_BackgroundEntityAllowed(sceneInfo.entity->classID) && objectClassList[stageObjectIDs[sceneInfo.entity->classID]].lateUpdate)
-                 objectClassList[stageObjectIDs[sceneInfo.entity->classID]].lateUpdate();
++                DESKTOP_BOSS_EVENT(lateUpdate);
          }
  
-@@ -670,7 +672,7 @@ void RSDK::ProcessFrozenObjects()
+         sceneInfo.entity->onScreen = 0;
+@@ -670,8 +680,8 @@ void RSDK::ProcessFrozenObjects()
  
              if (sceneInfo.entity->inRange) {
                  if (sceneInfo.entity->active == ACTIVE_ALWAYS || sceneInfo.entity->active == ACTIVE_PAUSED) {
 -                    if (objectClassList[stageObjectIDs[sceneInfo.entity->classID]].update)
+-                        objectClassList[stageObjectIDs[sceneInfo.entity->classID]].update();
 +                    if (Desktop_BackgroundEntityAllowed(sceneInfo.entity->classID) && objectClassList[stageObjectIDs[sceneInfo.entity->classID]].update)
-                         objectClassList[stageObjectIDs[sceneInfo.entity->classID]].update();
++                        DESKTOP_BOSS_EVENT(update);
                  }
  
-@@ -697,7 +699,7 @@ void RSDK::ProcessFrozenObjects()
+                 if (sceneInfo.entity->drawGroup < DRAWGROUP_COUNT)
+@@ -697,8 +707,8 @@ void RSDK::ProcessFrozenObjects()
  
          if (sceneInfo.entity->inRange) {
              if (sceneInfo.entity->active == ACTIVE_ALWAYS || sceneInfo.entity->active == ACTIVE_PAUSED) {
 -                if (objectClassList[stageObjectIDs[sceneInfo.entity->classID]].lateUpdate)
+-                    objectClassList[stageObjectIDs[sceneInfo.entity->classID]].lateUpdate();
 +                if (Desktop_BackgroundEntityAllowed(sceneInfo.entity->classID) && objectClassList[stageObjectIDs[sceneInfo.entity->classID]].lateUpdate)
-                     objectClassList[stageObjectIDs[sceneInfo.entity->classID]].lateUpdate();
++                    DESKTOP_BOSS_EVENT(lateUpdate);
              }
  
-@@ -721,6 +723,7 @@ void RSDK::ProcessFrozenObjects()
+             if (sceneInfo.entity->interaction) {
+@@ -721,6 +731,7 @@ void RSDK::ProcessFrozenObjects()
  }
  void RSDK::ProcessObjectDrawLists()
  {
@@ -497,16 +524,18 @@ index 95a89de..049b58a 100644
      if (sceneInfo.state != ENGINESTATE_LOAD && sceneInfo.state != (ENGINESTATE_LOAD | ENGINESTATE_STEPOVER)) {
          for (int32 s = 0; s < videoSettings.screenCount; ++s) {
              currentScreen             = &screens[s];
-@@ -761,7 +764,7 @@ void RSDK::ProcessObjectDrawLists()
+@@ -761,8 +772,8 @@ void RSDK::ProcessObjectDrawLists()
                          validDraw            = false;
                          sceneInfo.entity     = &objectEntityList[list->entries[i]];
                          if (sceneInfo.entity->visible) {
 -                            if (objectClassList[stageObjectIDs[sceneInfo.entity->classID]].draw)
+-                                objectClassList[stageObjectIDs[sceneInfo.entity->classID]].draw();
 +                            if (Desktop_BackgroundEntityAllowed(sceneInfo.entity->classID) && objectClassList[stageObjectIDs[sceneInfo.entity->classID]].draw)
-                                 objectClassList[stageObjectIDs[sceneInfo.entity->classID]].draw();
++                                DESKTOP_BOSS_EVENT(draw);
  
  #if RETRO_VER_EGS || RETRO_USE_DUMMY_ACHIEVEMENTS
-@@ -1097,8 +1100,8 @@ Entity *RSDK::CreateEntity(uint16 classID, void *data, int32 x, int32 y)
+                             if (i == list->entityCount - 1)
+@@ -1097,8 +1108,8 @@ Entity *RSDK::CreateEntity(uint16 classID, void *data, int32 x, int32 y)
  
      int32 permCnt = 0, loopCnt = 0;
      while (entity->classID) {
@@ -517,12 +546,25 @@ index 95a89de..049b58a 100644
              break;
  
          if (entity->isPermanent)
-@@ -1241,3 +1244,5 @@ void RSDK::ClearStageObjects()
+@@ -1241,3 +1252,5 @@ void RSDK::ClearStageObjects()
          }
      }
  }
 +
 +
+diff --git a/RSDKv5/RSDK/Scene/Object.hpp b/RSDKv5/RSDK/Scene/Object.hpp
+index 5071782..3f70e3b 100644
+--- a/RSDKv5/RSDK/Scene/Object.hpp
++++ b/RSDKv5/RSDK/Scene/Object.hpp
+@@ -14,7 +14,7 @@ namespace RSDK
+ 
+ // 0x800 scene objects, 0x40 reserved ones, and 0x100 spare slots for creation
+ #define RESERVE_ENTITY_COUNT (0x40)
+-#define TEMPENTITY_COUNT     (0x100)
++#define TEMPENTITY_COUNT     (0x2000)
+ #define SCENEENTITY_COUNT    (0x800)
+ #define ENTITY_COUNT         (RESERVE_ENTITY_COUNT + SCENEENTITY_COUNT + TEMPENTITY_COUNT)
+ #define TEMPENTITY_START     (ENTITY_COUNT - TEMPENTITY_COUNT)
 diff --git a/RSDKv5/RSDK/Storage/Storage.cpp b/RSDKv5/RSDK/Storage/Storage.cpp
 index 17c8a99..f45e4c8 100644
 --- a/RSDKv5/RSDK/Storage/Storage.cpp
@@ -649,16 +691,3 @@ index 6557110..215d697 100644
 -}
 \ No newline at end of file
 +}
-diff --git a/RSDKv5/RSDK/Scene/Object.hpp b/RSDKv5/RSDK/Scene/Object.hpp
-index 5071782..3f70e3b 100644
---- a/RSDKv5/RSDK/Scene/Object.hpp
-+++ b/RSDKv5/RSDK/Scene/Object.hpp
-@@ -14,7 +14,7 @@ namespace RSDK
- 
- // 0x800 scene objects, 0x40 reserved ones, and 0x100 spare slots for creation
- #define RESERVE_ENTITY_COUNT (0x40)
--#define TEMPENTITY_COUNT     (0x100)
-+#define TEMPENTITY_COUNT     (0x2000)
- #define SCENEENTITY_COUNT    (0x800)
- #define ENTITY_COUNT         (RESERVE_ENTITY_COUNT + SCENEENTITY_COUNT + TEMPENTITY_COUNT)
- #define TEMPENTITY_START     (ENTITY_COUNT - TEMPENTITY_COUNT)

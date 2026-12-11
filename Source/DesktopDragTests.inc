@@ -38,7 +38,7 @@ static void woodrowBombFixture(void){clearItems();spawnStressSilent=1;EntityWood
 static void woodrowReadyFixture(void){clearItems();spawnStressSilent=1;EntityWoodrow*b=CREATE_ENTITY(Woodrow,NULL,fixed(300),fixed(160));b->active=ACTIVE_NORMAL;dragItemSlot=RSDK.GetEntitySlot(b);dragItemClass=b->classID;}
 static void debugPreviewFixture(const char*name,int variant,int x,int y){
  clearItems();removeBosses();editorClearAll();resetPlayer();removeOpponent();setBuddy(0);stopRandomSpawns(-1);spawnStressSilent=1;editorMode=0;
- if(!DebugMode->debugActive)toggleDebug();int cls=RSDK.FindObject(name);
+ if(!DebugMode->debugActive)toggleDebug();debugObserve();debugCategory=4;int cls=RSDK.FindObject(name);
  for(int n=0;n<DebugMode->itemCount;n++)if(DebugMode->classIDs[n]==cls){DebugMode->itemID=n;DebugMode->itemType=variant;break;}
  if(cls==ItemBox->classID&&y<520){editorChangeAct(0);editorPlace(6,0,x,y+16);int floor,angle;if(editorFloor(x,y-32,y+48,0,&floor,&angle))y=floor-16;}
  player()->position=(Vector2){fixed(x),fixed(y)};debugPreviewCapture=1;woodrowRecordIndex=0;woodrowRecordRemaining=1;
@@ -47,7 +47,7 @@ static void woodrowRecordFixture(int variant){clearItems();editorClearAll();rese
 static void woodrowBombReport(void){for(int n=TEMPENTITY_START;n<ENTITY_COUNT;n++){EntityWoodrow*b=RSDK_GET_ENTITY(n,Woodrow);if(b->classID!=Woodrow->classID)continue;const SpriteFrame*f=nativeSpriteFrame(&b->animator);char line[240];snprintf(line,sizeof(line),"WOODROW BOMB slot=%d drawn=%d visible=%d group=%d animation=%d frame=%d/%d sprite=%dx%d sheet=%d",n,itemDrawOrder[n],b->visible,b->drawGroup,b->animator.animationID,b->animator.frameID,b->animator.frameCount,f?f->width:0,f?f->height:0,f?f->sheetID:-1);logLine(line);}}
 static DragAudit dragAuditFor(int cls){
 #define AUDIT(n) if(n&&cls==n->classID)return (DragAudit){cls,n##_Update,sizeof(Entity##n),#n};
- AUDIT(Ring) AUDIT(ItemBox) AUDIT(StarPost) AUDIT(CheckerBall) AUDIT(Motobug) AUDIT(BuzzBomber) AUDIT(Crabmeat) AUDIT(Newtron) AUDIT(Splats) AUDIT(Chopper) AUDIT(Batbrain) AUDIT(Spring) AUDIT(Spikes) AUDIT(Platform) AUDIT(SpecialRing) AUDIT(CircleBumper) AUDIT(WallBumper) AUDIT(SpeedBooster) AUDIT(HandLauncher) AUDIT(Grabber) AUDIT(Spiny) AUDIT(Canista) AUDIT(MicDrop) AUDIT(Blaster) AUDIT(Technosqueek) AUDIT(Woodrow) AUDIT(Dango) AUDIT(Kabasira) AUDIT(Blastoid) AUDIT(Vultron) AUDIT(Octus) AUDIT(Fireworm) AUDIT(MatryoshkaBom) AUDIT(FlasherMKII)
+ AUDIT(Ring) AUDIT(ItemBox) AUDIT(StarPost) AUDIT(CheckerBall) AUDIT(Motobug) AUDIT(BuzzBomber) AUDIT(Crabmeat) AUDIT(Newtron) AUDIT(Splats) AUDIT(Chopper) AUDIT(Batbrain) AUDIT(Spring) AUDIT(Spikes) AUDIT(Platform) AUDIT(SpecialRing) AUDIT(CircleBumper) AUDIT(WallBumper) AUDIT(SpeedBooster) AUDIT(HandLauncher) AUDIT(Grabber) AUDIT(Spiny) AUDIT(Canista) AUDIT(MicDrop) AUDIT(Blaster) AUDIT(Technosqueek) AUDIT(Woodrow) AUDIT(Dango) AUDIT(Kabasira) AUDIT(Blastoid) AUDIT(Vultron) AUDIT(Octus) AUDIT(Fireworm) AUDIT(MatryoshkaBom) AUDIT(FlasherMKII) AUDIT(ZipLine)
 #undef AUDIT
  return (DragAudit){0};
 }
@@ -113,7 +113,7 @@ static void woodrowBombDamageChecks(void){
  auditUpdate((Entity*)b,Woodrow_Update);int hurts=p->rings==0&&b->classID==0;clearItems();resetPlayer();char line[140];snprintf(line,sizeof(line),"WOODROW BOMB CHECKS passed=%d visibleSetup=%d damageAndExplosion=%d",visible&&hurts,visible,hurts);logLine(line);
 }
 static int auditDrag(Entity*e,int dx,int dy){
- itemPickCount=0;itemDrawOrder[RSDK.GetEntitySlot(e)]=0;int x=e->position.x>>16,y=e->position.y>>16;
+ itemPickCount=0;itemDrawOrder[RSDK.GetEntitySlot(e)]=0;int x=e->position.x>>16,y=e->position.y>>16;if(ZipLine&&e->classID==ZipLine->classID){x=((EntityZipLine*)e)->handlePos.x>>16;y=((EntityZipLine*)e)->handlePos.y>>16;}
  recordItemBounds(e,x-8,y-8,x+8,y+8);int ok=grabItemAt(x,y)&&Desktop_ItemHeld(e);
  moveHeldItem(x+dx,y+dy);return ok;
 }

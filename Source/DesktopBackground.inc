@@ -27,10 +27,11 @@ static int backgroundFramePresentMap(LONG*view,LONG*last){
 }
 static void backgroundFramePresent(void){LONG before=backgroundFrameSequence;backgroundFramePresentMap(backgroundPixelsActive,&backgroundFrameSequence);if(before!=backgroundFrameSequence)backgroundFrameSeenAt=GetTickCount64();}
 static int backgroundMode(void){return getenv("DESKTOP_MANIA_BACKGROUND")!=NULL;}
+static long long backgroundScaleRemainder;
 static void backgroundTrackMovement(void){
     if(!backgroundTravel){char name[96];snprintf(name,sizeof(name),"Local\\DesktopManiaTravel_%lu",GetCurrentProcessId());backgroundTravelMap=CreateFileMappingA(INVALID_HANDLE_VALUE,NULL,PAGE_READWRITE,0,4,name);if(backgroundTravelMap)backgroundTravel=MapViewOfFile(backgroundTravelMap,FILE_MAP_ALL_ACCESS,0,0,4);}
     int x=player()->position.x,desktop=!Desktop_BackgroundPlayerTransported();
-    if(desktop&&backgroundHaveX&&!dragging&&!respawnTimer&&!gameOver){int delta=x-backgroundLastX,wrap=fixed(worldW);if(delta>wrap/2)delta-=wrap;if(delta<-wrap/2)delta+=wrap;delta+=gunnerBackgroundTravel();backgroundTravelValue=((unsigned)backgroundTravelValue+delta)&0x7fffffff;}
+    if(desktop&&backgroundHaveX&&!dragging&&!respawnTimer&&!gameOver){int delta=x-backgroundLastX,wrap=fixed(worldW);if(delta>wrap/2)delta-=wrap;if(delta<-wrap/2)delta+=wrap;delta+=gunnerBackgroundTravel();long long scaled=(long long)delta*gameScalePercent+backgroundScaleRemainder;delta=(int)(scaled/100);backgroundScaleRemainder=scaled%100;backgroundTravelValue=((unsigned)backgroundTravelValue+delta)&0x7fffffff;}
     backgroundLastX=x;backgroundHaveX=desktop;if(backgroundTravel)*backgroundTravel=backgroundTravelValue;
 }
 static void backgroundSaveInt(const char*key,int value){if(!testMode){char text[32];snprintf(text,sizeof(text),"%d",value);WritePrivateProfileStringA("Desktop",key,text,settingsFile);}}

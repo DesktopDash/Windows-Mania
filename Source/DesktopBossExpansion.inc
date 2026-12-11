@@ -41,7 +41,7 @@ int Desktop_HotaruUpdate(EntityHotaruHiWatt*h){
  }
  if(h->classID==HotaruHiWatt->classID&&h->type==HHW_SINGLE_HOTARU&&previousState==HotaruHiWatt_StateHotaru_DimScreen&&h->state==HotaruHiWatt_StateHotaru_MoveToTarget){h->targetPos=(Vector2){aimX,aimY};h->velocity.x=(aimX-h->position.x)/48;h->velocity.y=(aimY-h->position.y)/48;}
 
- if(h->classID==HotaruHiWatt->classID&&RSDK.GetEntitySlot(h)==boss.root&&h->health<=0){for(int n=RESERVE_ENTITY_COUNT;n<ENTITY_COUNT;n++){EntityHotaruHiWatt*c=RSDK_GET_ENTITY(n,HotaruHiWatt);if(c->classID==HotaruHiWatt->classID&&c!=h)destroyEntity(c);}}
+ if(h->classID==HotaruHiWatt->classID&&RSDK.GetEntitySlot(h)==boss.root&&h->health<=0){for(int n=RESERVE_ENTITY_COUNT;n<ENTITY_COUNT;n++){EntityHotaruHiWatt*c=RSDK_GET_ENTITY(n,HotaruHiWatt);if(c->classID==HotaruHiWatt->classID&&c!=h&&chaosSame((Entity*)c))destroyEntity(c);}}
  return 1;
 }
 static int weatherMonitorRects[16][4],weatherMonitorCount;

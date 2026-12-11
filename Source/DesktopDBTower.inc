@@ -1,7 +1,7 @@
 // Knuckles' separate four-segment ground encounter, with its native assembly,
 // wobble, bouncing and rolling detached segments, and full destruction sequence.
 static int dbCenter,dbFloor,dbStarter,dbJump[DESKTOP_ACTOR_COUNT],dbBallFade[ENTITY_COUNT];
-static int dbEntity(Entity*e){return boss.kind==24&&e&&e->classID&&((DBTower&&e->classID==DBTower->classID)||(Button&&e->classID==Button->classID&&RSDK.GetEntitySlot(e)==dbStarter));}
+static int dbEntity(Entity*e){return chaosSame(e)&&boss.kind==24&&e&&e->classID&&((DBTower&&e->classID==DBTower->classID)||(Button&&e->classID==Button->classID&&RSDK.GetEntitySlot(e)==dbStarter));}
 static void dbClear(void){for(int s=RESERVE_ENTITY_COUNT;s<ENTITY_COUNT;s++)if(uberFx[s]&&RSDK_GET_ENTITY_GEN(s)->classID==uberFx[s])destroyEntitySlot(s);memset(uberFx,0,sizeof(uberFx));if(DBTower)DBTower->defeated=false;}
 static void dbShift(int dx,int dy){
  dbCenter+=dx>>16;dbFloor+=dy>>16;arenaLockLeft+=dx>>16;arenaLockRight+=dx>>16;arenaLockTop+=dy>>16;arenaLockBottom+=dy>>16;

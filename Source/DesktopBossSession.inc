@@ -2,7 +2,7 @@
 static void DesktopLegacy_MetalSonic_State_FinishAttack_Phase2(void);
 static void DesktopLegacy_MetalSonic_State_BallAttack_Phase2(void);
 static int bossBlock(int count){for(int s=RESERVE_ENTITY_COUNT;s<=ENTITY_COUNT-count;s++){int free=1;for(int n=0;n<count;n++)if(RSDK_GET_ENTITY_GEN(s+n)->classID){free=0;break;}if(free)return s;}return -1;}
-static void bossTheme(int track){if(track==bossMusicTrack&&musicPlayingKind==3&&RSDK.ChannelActive(0)){bossMusicSilence=0;return;}if(musicPlayingKind==1&&RSDK.ChannelActive(0)){stageResumePos=RSDK.GetChannelPos(0);stageResumeTrack=selectedTrack;}bossMusicSilence=0;musicFadeTicks=0;musicPlayingKind=0;destroyEntitySlot(SLOT_MUSIC);bossMusicTrack=track;if(musicEnabled&&bossMusicEnabled){Music_ClearMusicStack();Music_SetMusicTrack(bossSong(track),TRACK_MINIBOSS,bossLoop(track));Music_PlayTrack(TRACK_MINIBOSS);}char line[128];snprintf(line,sizeof(line),"BOSS MUSIC file=%s loop=%u",bossSong(track),bossLoop(track));logLine(line);}
+static void bossTheme(int track){if(chaosCurrent)return;if(track==bossMusicTrack&&musicPlayingKind==3&&RSDK.ChannelActive(0)){bossMusicSilence=0;return;}if(musicPlayingKind==1&&RSDK.ChannelActive(0)){stageResumePos=RSDK.GetChannelPos(0);stageResumeTrack=selectedTrack;}bossMusicSilence=0;musicFadeTicks=0;musicPlayingKind=0;destroyEntitySlot(SLOT_MUSIC);bossMusicTrack=track;if(musicEnabled&&bossMusicEnabled){Music_ClearMusicStack();Music_SetMusicTrack(bossSong(track),TRACK_MINIBOSS,bossLoop(track));Music_PlayTrack(TRACK_MINIBOSS);}char line[128];snprintf(line,sizeof(line),"BOSS MUSIC file=%s loop=%u",bossSong(track),bossLoop(track));logLine(line);}
 static int bossLoad(const char*name,const char*folder){int id=attachObject?attachObject(name,folder):-1;if(id>0&&id<256&&strcmp(name,"DDWrecker"))externalClass[id]=1;return id>0;}
 #include "DesktopBossWindow.inc"
 #include "DesktopBossAdditional.inc"
@@ -195,6 +195,7 @@ static void spawnMetalIntro(void){
 }
 #include "DesktopBossExtra.inc"
 static void startBoss(int kind,int automatic){
+    if(!automatic&&multipleBosses&&chaosEligible(kind)&&chaosEligible(boss.kind)&&!bossRush&&(!boss.finish||chaosCount)){chaosSpawn(kind);return;}
     if(rivalWaiting){rivalRespawnRequested=1;rivalDeathAge=60;rivalTick();}
     bossRestartKind=0;bossVictoryEnd();if(BSS_Message){for(int s=RESERVE_ENTITY_COUNT;s<ENTITY_COUNT;s++)if(RSDK_GET_ENTITY_GEN(s)->classID==BSS_Message->classID)destroyEntitySlot(s);}
     if(!automatic){bossRush=0;bossRushIndex=0;saveOption("BossRush",0);}bossMusicSilence=1;clearBossEncounter();boss.kind=kind;
@@ -219,9 +220,9 @@ static void startBoss(int kind,int automatic){
 }
 static void spawnSilverBoss(void){startBoss(1,0);}
 static void setBossRush(int enabled){bossRush=CLAMP(enabled,0,3);bossRushIndex=0;bossRushLength=0;int cater=RSDK.Rand(0,2)?23:24;for(int n=0;n<BOSS_COUNT;n++){int k=bossCatalogue[n].kind;if(bossRush!=2&&(k==23||k==24)&&k!=cater)continue;bossRushOrder[bossRushLength++]=k;}if(bossRush==3){for(int n=bossRushLength-1;n>0;n--){int j=RSDK.Rand(0,n+1),k=bossRushOrder[n];bossRushOrder[n]=bossRushOrder[j];bossRushOrder[j]=k;}bossRushLength=MIN(5,bossRushLength);}saveOption("BossRush",bossRush!=0);if(!testMode){char value[8];snprintf(value,sizeof(value),"%d",bossRush);WritePrivateProfileStringA("Desktop","BossRush",value,settingsFile);}if(bossRush){bossRushStarting=bossRush!=2;startBoss(bossRushOrder[0],1);if(bossRush==2){player()->rings=0;Player_GiveRings(player(),1,true);}}}
-static void bossFinish(void){if(!boss.kind||boss.finish)return;coopReviveBetween();boss.finish=bossRush&&bossRush!=2?180:90;bossMusicTrack=0;if(bossRush){bossMusicSilence=1;Music_ClearMusicStack();Music_FadeOut(0.04f);}else restoreDesktopMusic();if((boss.kind==2||boss.kind==3||boss.kind==5)&&player()->classID==Player->classID)Player_GiveScore(player(),1000);if(bossRush&&bossRush!=2)bossGiftRing();logLine(bossRush?"BOSS encounter complete; silent rush transition":"BOSS encounter complete; stage music restored");}
+static void bossFinish(void){if(chaosCount&&!bossRush){if(!boss.finish)boss.finish=90;return;}if(chaosCurrent){if(!boss.finish)boss.finish=90;return;}if(!boss.kind||boss.finish)return;coopReviveBetween();boss.finish=bossRush&&bossRush!=2?180:90;bossMusicTrack=0;if(bossRush){bossMusicSilence=1;Music_ClearMusicStack();Music_FadeOut(0.04f);}else restoreDesktopMusic();if((boss.kind==2||boss.kind==3||boss.kind==5)&&player()->classID==Player->classID)Player_GiveScore(player(),1000);if(bossRush&&bossRush!=2)bossGiftRing();logLine(bossRush?"BOSS encounter complete; silent rush transition":"BOSS encounter complete; stage music restored");}
 void Desktop_SilverDefeated(EntitySilverSonic*b){if(boss.kind!=1||boss.finish||RSDK.GetEntitySlot(b)!=bossSlot||b->classID!=SilverSonic->classID)return;boss.defeated++;bossSlot=-1;char line[100];snprintf(line,sizeof(line),"SILVER defeated %d/5",boss.defeated);logLine(line);if(boss.defeated>=5)bossFinish();else boss.wait=120;}
-void Desktop_DDWDefeated(EntityDDWrecker*b){if(boss.kind!=2)return;int alive=0;for(int s=RESERVE_ENTITY_COUNT;s<ENTITY_COUNT;s++){EntityDDWrecker*d=RSDK_GET_ENTITY(s,DDWrecker);if(d->classID==DDWrecker->classID&&(d->type==DDWRECKER_BALL1||d->type==DDWRECKER_BALL2)&&d->health>0)alive++;}if(!alive)bossFinish();}
+void Desktop_DDWDefeated(EntityDDWrecker*b){if(boss.kind!=2)return;int alive=0;for(int s=RESERVE_ENTITY_COUNT;s<ENTITY_COUNT;s++){EntityDDWrecker*d=RSDK_GET_ENTITY(s,DDWrecker);if(d->classID==DDWrecker->classID&&(d->type==DDWRECKER_BALL1||d->type==DDWRECKER_BALL2)&&d->health>0&&chaosSame((Entity*)d))alive++;}if(!alive)bossFinish();}
 int Desktop_DDWUpdate(EntityDDWrecker*d){
     if(!ready||boss.kind!=2)return 0;
     if(dragItemSlot>=0&&DDWrecker&&RSDK_GET_ENTITY_GEN(dragItemSlot)->classID==DDWrecker->classID)return 1;
@@ -272,7 +273,7 @@ int Desktop_MetalDraw(EntityMetalSonic*m){
   }SceneInfo->entity=save;
  }return 1;
 }
-static int bossMoveHeld(Entity*e,int x,int y){
+static int chaosSingleMoveHeld(Entity*e,int x,int y){
     if(boss.kind==17&&gigaEntity(e)){gigaShift(fixed(CLAMP(x+itemDragDX,0,worldW-1))-e->position.x,fixed(CLAMP(y+itemDragDY,0,worldH-1))-e->position.y);return 1;}
     if(boss.kind==30&&phantomEntity(e)){phantomShift(fixed(CLAMP(x+itemDragDX,0,worldW-1))-e->position.x,fixed(CLAMP(y+itemDragDY,0,worldH-1))-e->position.y);return 1;}
     if(boss.kind==29&&laundroEntity(e)){laundroShift(fixed(CLAMP(x+itemDragDX,0,worldW-1))-e->position.x,fixed(CLAMP(y+itemDragDY,0,worldH-1))-e->position.y);return 1;}
@@ -290,12 +291,14 @@ static int bossMoveHeld(Entity*e,int x,int y){
     if(additionalBossMove(e,x,y))return 1;
     if(!DDWrecker||e->classID!=DDWrecker->classID)return 0;
     int dx=fixed(CLAMP(x+itemDragDX,0,worldW-1))-e->position.x,dy=fixed(CLAMP(y+itemDragDY,0,worldH-1))-e->position.y;
-    for(int s=RESERVE_ENTITY_COUNT;s<ENTITY_COUNT;s++){EntityDDWrecker*d=RSDK_GET_ENTITY(s,DDWrecker);if(d->classID==DDWrecker->classID){d->position.x+=dx;d->position.y+=dy;d->originPos.x+=dx;d->originPos.y+=dy;}}
+    for(int s=RESERVE_ENTITY_COUNT;s<ENTITY_COUNT;s++){EntityDDWrecker*d=RSDK_GET_ENTITY(s,DDWrecker);if(d->classID==DDWrecker->classID&&chaosSame((Entity*)d)){d->position.x+=dx;d->position.y+=dy;d->originPos.x+=dx;d->originPos.y+=dy;}}
     DDWrecker->bossBoundL+=dx;DDWrecker->bossBoundR+=dx;DDWrecker->bossBoundT+=dy;DDWrecker->camBoundL+=dx;DDWrecker->camBoundR+=dx;return 1;
 }
 static void bossMiddleDelete(Entity*e){if(bossPlayerPickable(e)||bossEntity(e))removeBosses();}
-static int bossDeleteAt(int x,int y){if(boss.kind==12&&!boss.phase&&gunnerFloor){int height,angle;if(gunnerFloor(x,y,0,&height,&angle)&&abs(y-height)<40){removeBosses();return 1;}}return 0;}
+static int bossDeleteAt(int x,int y){if(gunnerSceneUsers&&!gunnerSceneRunning&&gunnerFloor){int height,angle;if(gunnerFloor(x,y,0,&height,&angle)&&abs(y-height)<40){removeBosses();return 1;}}return 0;}
 static void bossTick(void){
+    chaosTick();
+    chaosWatchPrimary();
     coopTick();
     if(boss.kind==7)riderTick();
     if(boss.kind==14)meterTick();
@@ -323,6 +326,7 @@ static void bossTick(void){
     if(bossCelebration){bossVictoryAge++;if(bossVictoryAge>15&&!RSDK.ChannelActive(0)){bossVictoryEnd();restoreDesktopMusic();logLine("RUSH victory released after jingle ended");}}
     if(bossRestartKind){if(!respawnTimer&&!gameOver){int kind=bossRestartKind;bossRestartKind=0;startBoss(kind,1);}return;}
     if(!boss.kind){if(bossRush)setBossRush(bossRush);return;}
+    if(boss.finish&&chaosCount)return;
     if(boss.finish){if(boss.finish==1&&bossExitPlaying())return;if(--boss.finish==0){int rush=bossRush,next=++bossRushIndex;clearBossEncounter();if(rush&&next<bossRushLength)startBoss(bossRushOrder[next],1);else{bossRush=0;saveOption("BossRush",0);if(rush){bossMusicSilence=0;bossPerfect();}}}return;}
     if(boss.kind==1&&boss.wait&&!DebugMode->debugActive){if(--boss.wait==0)spawnSilverWave();}
     if(boss.kind==3&&!boss.phase){EntityMSHologram*h=RSDK_GET_ENTITY(boss.root+1,MSHologram);if(h->classID==MSHologram->classID&&h->destroyed&&h->timer>=320)startMetalEntrance();}

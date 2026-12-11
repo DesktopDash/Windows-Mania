@@ -20,6 +20,14 @@ extern "C" __declspec(dllexport) int Desktop_BeginSpritePalette(const void*value
     for(int b=0;b<PALETTE_BANK_COUNT;b++)memcpy(fullPalette[b],desktopSheetPalettes[sheet],256*sizeof(uint16));
     return true;
 }
+// Monitors use the retail global palette, including the cycling icon border.
+// GIF palettes contain authoring colors for those shared global indices.
+extern "C" __declspec(dllexport) int Desktop_BeginMonitorPalette(const void*value,int tick){
+ if(!Desktop_BeginSpritePalette(value))return 0;
+ for(int bank=0;bank<PALETTE_BANK_COUNT;bank++)for(int row=0;row<8;row++)if(activeGlobalRows[0]&(1<<row))memcpy(&fullPalette[bank][row*16],&globalPalette[0][row*16],32);
+ int shift=(tick>>2)&3;for(int bank=0;bank<PALETTE_BANK_COUNT;bank++)for(int c=0;c<4;c++)fullPalette[bank][60+c]=globalPalette[0][60+((c-shift)&3)];
+ return 1;
+}
 extern "C" __declspec(dllexport) void Desktop_EndSpritePalette(){memcpy(fullPalette,desktopSavedPalette,sizeof(desktopSavedPalette));}
 // Boss flash/restore routines refer to their own stage banks. A player's skin,
 // whites and secondary colors must instead come from that player's retail sheet.
@@ -170,7 +178,7 @@ static bool desktopLogicBusy;
 extern "C" void Desktop_LogicBusy(int busy){desktopLogicBusy=busy!=0;}
 extern "C" __declspec(dllexport) int Desktop_EngineModalFrame(){
  if(desktopLogicBusy||!RenderDevice::isRunning||sceneInfo.state!=ENGINESTATE_REGULAR)return 0;
- static ULONGLONG next;ULONGLONG now=GetTickCount64();if(now<next)return 0;next=now+16;
+ static double next;LARGE_INTEGER now;QueryPerformanceCounter(&now);double step=desktopFrequency.QuadPart/60.0;if(!next||now.QuadPart-next>step*4)next=now.QuadPart;if(now.QuadPart+desktopFrequency.QuadPart/2000.0<next)return 0;next+=step;
  AudioDevice::FrameInit();ProcessInputDevices();ProcessEngine();RenderDevice::CopyFrameBuffer();return 1;
 }
 
@@ -187,3 +195,30 @@ extern "C" __declspec(dllexport) int Desktop_DivePalette(int begin,int line){
 extern "C" __declspec(dllexport) int Desktop_TestDivePalette(){
  uint16 palette[PALETTE_BANK_COUNT][256];uint8 lines[SCREEN_YSIZE];memcpy(palette,fullPalette,sizeof(palette));memcpy(lines,gfxLineBuffer,sizeof(lines));int result=Desktop_DivePalette(1,100)?1:0;if(gfxLineBuffer[99]==0&&gfxLineBuffer[100]==1)result|=2;Desktop_DivePalette(0,0);if(!memcmp(palette,fullPalette,sizeof(palette))&&!memcmp(lines,gfxLineBuffer,sizeof(lines)))result|=4;return result;
 }
+
+// Opaque sprites over an existing alpha layer need no destination blend.
+// Preserve the native source indices, scanline palettes, flips and clip bounds.
+extern "C" __declspec(dllexport) int Desktop_DrawOpaqueComposite(const void*value,const void*point,int relative,uint32*rgba,uint16*packed,const uint32*colors){
+ const Animator*a=(const Animator*)value;Entity*e=sceneInfo.entity;if(!a||!a->frames||a->frameID<0||a->frameID>=a->frameCount||!e||e->inkEffect!=INK_NONE||(e->drawFX!=FX_NONE&&e->drawFX!=FX_FLIP)||!rgba||!packed||!colors)return 0;
+ auto&f=a->frames[a->frameID];auto&sheet=gfxSurface[f.sheetID];if(!sheet.pixels||f.sprX<0||f.sprY<0||f.sprX+f.width>sheet.width||f.sprY+f.height>sheet.height)return 0;
+ int flip=e->drawFX==FX_FLIP?e->direction:0;if(flip<0||flip>FLIP_XY)return 0;Vector2 p=point?*(const Vector2*)point:e->position;int x=(p.x>>16)-(relative?0:currentScreen->position.x),y=(p.y>>16)-(relative?0:currentScreen->position.y);x+=(flip&FLIP_X)?-f.pivotX-f.width:f.pivotX;y+=(flip&FLIP_Y)?-f.pivotY-f.height:f.pivotY;
+ int l=std::max(x,currentScreen->clipBound_X1),t=std::max(y,currentScreen->clipBound_Y1),r=std::min(x+f.width,currentScreen->clipBound_X2),b=std::min(y+f.height,currentScreen->clipBound_Y2);if(l>=r||t>=b)return 1;validDraw=true;
+ for(int yy=t;yy<b;yy++){int sy=f.sprY+((flip&FLIP_Y)?f.height-1-(yy-y):yy-y);const uint8*row=sheet.pixels+sy*sheet.width;auto*palette=fullPalette[gfxLineBuffer[yy]];int dst=yy*currentScreen->pitch+l;for(int xx=l;xx<r;xx++,dst++){int sx=f.sprX+((flip&FLIP_X)?f.width-1-(xx-x):xx-x);int index=row[sx];if(!index)continue;uint16 color=palette[index];if(color==0xF81F)continue;currentScreen->frameBuffer[dst]=packed[dst]=color;rgba[dst]=colors[color];}}
+ return 1;
+}
+extern "C" __declspec(dllexport) int Desktop_TestOpaqueComposite(){
+ char flag[8];if(!GetEnvironmentVariableA("DESKTOP_MANIA_TEST",flag,sizeof(flag)))return 0;auto*previousScreen=currentScreen;currentScreen=&screens[0];auto*screen=currentScreen;int count=screen->pitch*screen->size.y;std::vector<uint16>saved(screen->frameBuffer,screen->frameBuffer+count),source(count),expected(count),packed(count);std::vector<uint32>rgba(count),colors(65536);for(int c=0;c<65536;c++)colors[c]=c==0xF81F?0:0xFF000000|(((c>>11)*255/31)<<16)|((((c>>5)&63)*255/63)<<8)|((c&31)*255/31);
+ uint16 palettes[PALETTE_BANK_COUNT][256];memcpy(palettes,fullPalette,sizeof(palettes));uint8 lines[SCREEN_YSIZE];memcpy(lines,gfxLineBuffer,sizeof(lines));auto savedSheet=gfxSurface[SURFACE_COUNT-1];uint8 pixels[32*32];for(int n=0;n<32*32;n++)pixels[n]=(n*7+n/32)%17;gfxSurface[SURFACE_COUNT-1].pixels=pixels;gfxSurface[SURFACE_COUNT-1].width=gfxSurface[SURFACE_COUNT-1].height=32;
+ for(int bank=0;bank<PALETTE_BANK_COUNT;bank++)for(int c=0;c<256;c++)fullPalette[bank][c]=c==3?0xF81F:(uint16)(c*1427+bank*71);for(int y=0;y<screen->size.y;y++)gfxLineBuffer[y]=y%PALETTE_BANK_COUNT;
+ SpriteFrame frame={};frame.sheetID=SURFACE_COUNT-1;frame.width=13;frame.height=11;frame.sprX=5;frame.sprY=6;frame.pivotX=-4;frame.pivotY=-5;Animator a={};a.frames=&frame;a.frameCount=1;Entity e={};e.inkEffect=INK_NONE;auto*oldEntity=sceneInfo.entity;sceneInfo.entity=&e;int oldX=screen->position.x,oldY=screen->position.y;int clip[4]={screen->clipBound_X1,screen->clipBound_Y1,screen->clipBound_X2,screen->clipBound_Y2};screen->position.x=3;screen->position.y=7;screen->clipBound_X1=4;screen->clipBound_Y1=6;screen->clipBound_X2=screen->size.x-5;screen->clipBound_Y2=screen->size.y-9;bool passed=true;int cases=0,failures=0;
+ for(int relative=0;relative<2;relative++)for(int fx:{FX_NONE,FX_FLIP})for(int flip=0;flip<4;flip++)for(int edge=0;edge<7;edge++){
+  e.drawFX=fx;e.direction=flip;e.position={(edge==0?40:edge==1?0:edge==2?screen->size.x-2:edge==3?20:edge==4?30:edge==5?-20:screen->size.x+20)*65536,(edge==3?0:edge==4?screen->size.y-2:40)*65536};std::fill(screen->frameBuffer,screen->frameBuffer+count,0xF81F);DrawSprite(&a,NULL,relative);memcpy(source.data(),screen->frameBuffer,count*2);
+  for(int n=0;n<count;n++){screen->frameBuffer[n]=expected[n]=(uint16)(n*313);packed[n]=0x3186;rgba[n]=0x80604020;}
+  int accepted=Desktop_DrawOpaqueComposite(&a,NULL,relative,rgba.data(),packed.data(),colors.data());if(accepted!=1)PrintLog(PRINT_NORMAL,"OPAQUE REJECT case=%d fx=%d id=%d count=%d sheet=%d source=%dx%d at=%d,%d size=%dx%d",cases,e.drawFX,a.frameID,a.frameCount,frame.sheetID,gfxSurface[frame.sheetID].width,gfxSurface[frame.sheetID].height,frame.sprX,frame.sprY,frame.width,frame.height);passed&=accepted==1;
+  for(int n=0;n<count;n++){if(source[n]!=0xF81F){expected[n]=source[n];passed&=rgba[n]==colors[source[n]]&&packed[n]==source[n];}else passed&=rgba[n]==0x80604020&&packed[n]==0x3186;if(failures<3&&(screen->frameBuffer[n]!=expected[n]||rgba[n]!=(source[n]!=0xF81F?colors[source[n]]:0x80604020)||packed[n]!=(source[n]!=0xF81F?source[n]:0x3186))){failures++;PrintLog(PRINT_NORMAL,"OPAQUE DIFF case=%d rel=%d fx=%d flip=%d edge=%d x=%d y=%d actual=%04x expected=%04x source=%04x",cases,relative,fx,flip,edge,n%screen->pitch,n/screen->pitch,screen->frameBuffer[n],expected[n],source[n]);PrintLog(PRINT_NORMAL,"OPAQUE META rgba=%08x expected=%08x packed=%04x",rgba[n],source[n]!=0xF81F?colors[source[n]]:0x80604020,packed[n]);}passed&=screen->frameBuffer[n]==expected[n];}cases++;
+ }
+ PrintLog(PRINT_NORMAL,"OPAQUE BEFORE FALLBACK passed=%d",passed);e.drawFX=FX_ROTATE;int rejected=Desktop_DrawOpaqueComposite(&a,NULL,0,rgba.data(),packed.data(),colors.data());PrintLog(PRINT_NORMAL,"OPAQUE FALLBACK=%d",rejected);passed&=rejected==0;
+ memcpy(screen->frameBuffer,saved.data(),count*2);memcpy(fullPalette,palettes,sizeof(palettes));memcpy(gfxLineBuffer,lines,sizeof(lines));gfxSurface[SURFACE_COUNT-1]=savedSheet;sceneInfo.entity=oldEntity;screen->position.x=oldX;screen->position.y=oldY;screen->clipBound_X1=clip[0];screen->clipBound_Y1=clip[1];screen->clipBound_X2=clip[2];screen->clipBound_Y2=clip[3];currentScreen=previousScreen;PrintLog(PRINT_NORMAL,"OPAQUE COMPOSITE passed=%d cases=%d nativePixelsAndAlpha=1",passed,cases);return passed;
+}
+
+extern "C" __declspec(dllexport) void Desktop_TestDrawScope(int begin){if(!getenv("DESKTOP_MANIA_TEST"))return;static ScreenInfo*previous;if(begin){previous=currentScreen;currentScreen=&screens[0];}else if(previous){currentScreen=previous;previous=nullptr;}}

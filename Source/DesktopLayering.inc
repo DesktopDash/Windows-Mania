@@ -7,7 +7,7 @@ static BOOL CALLBACK presentationMenuWindow(HWND h,LPARAM data){
  char name[96]={0};GetClassNameA(h,name,sizeof(name));
  HWND*anchors=(HWND*)data;
  if(!strcmp(name,"#32768"))anchors[0]=h;
- else if(!strcmp(name,"WindowsManiaRandomSpawn")||!strcmp(name,"DesktopManiaInformation")||!strcmp(name,"#32770"))anchors[1]=h;
+ else if(!strcmp(name,"WindowsManiaDesktopFloors")||!strcmp(name,"WindowsManiaSpawnVariants")||!strcmp(name,"WindowsManiaGameScale")||!strcmp(name,"WindowsManiaRandomSpawn")||!strcmp(name,"DesktopManiaInformation")||!strcmp(name,"#32770"))anchors[1]=h;
  return TRUE;
 }
 static HWND presentationMenuAnchor(void){HWND anchors[2]={0};EnumWindows(presentationMenuWindow,(LPARAM)anchors);return anchors[0]?anchors[0]:anchors[1];}

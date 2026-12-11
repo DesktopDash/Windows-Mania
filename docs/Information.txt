@@ -1,4 +1,4 @@
-SONIC WINDOWS MANIA 1.2 PREVIEW 8
+SONIC WINDOWS MANIA 1.3
 
 DESKTOP PLAY
 Right-click a character or Mania stats to open settings. Click a character or placed item to focus keyboard controls; click another app to release focus. Gameplay continues while you use other apps.
@@ -15,17 +15,19 @@ Choose a boss from the zone categories in the right-click menu. Some desktop enc
 
 Normal and hard boss rush follow act order. Random boss rush selects five encounters. Normal and random rush give each player three rings at the start and between bosses. Hard rush starts with one ring and provides no recovery rings.
 
-With multiple controlled players, a fight continues while anyone is alive. Fallen cooperative teammates return between bosses. Controlled-opponent cooperation, S monitor and respawn options are available in the multiplayer settings. Completing a rush returns characters from super form and plays their victory animations.
+With multiple controlled players, a fight continues while anyone is alive. Fallen cooperative teammates return between bosses. Controlled-opponent cooperation, S monitor and respawn options are available in the multiplayer settings. Completing a rush returns characters from super form and plays their victory animations. Multiple bosses (will break things) allows desktop bosses of the same or different types to fight together. Heavy Gunner copies share one scrolling stage. Tab encounters remain exclusive. Shared scenery and scripted effects can interfere. Boss rushes stay sequential.
 
 ITEMS AND BUILDING
-Use Debug mode for items, enemies and platforms. Captions beneath the preview identify the selected item and variant. Level building offers terrain from the game's acts; Simple level builder provides ready-made pieces, ramps and loops. Enable Snap ramps to windows to connect ramps to window surfaces.
+Use Debug mode for items, enemies and level objects. Normal contains the full catalogue: items, enemies grouped by zone, then level objects. Tab switches Debug categories. Controls show for three seconds when Debug opens. While browsing categories they stay visible until you return to Normal, then fade after three seconds. Random items includes ordinary objects from every Debug category; bosses are excluded. Chemical Plant objects are available individually, with original movement variants. Matching syringe links connect tipping platforms. Green Hill adds authored zip lines and moving platforms. Breakable and collapsing terrain, burnable spike logs and movement helpers accompany their original supported act pieces. Signposts offer a grounded finish celebration, spin-only, airborne bonus and airborne spin-only variants. Signposts trigger from either direction; the airborne variant launches when passed. Bounce it for 100 points per hit. Captions beneath the preview identify the selected item and variant. Level building offers terrain from the game's acts; Simple level builder provides ready-made pieces, ramps and loops. Enable Snap ramps to windows to connect ramps to window surfaces.
 
-Save, load, undo and clear terrain through Level building > Level builder. Terrain pieces can overlap. All groups chunks into vertical sections. Whole-section placement is optional. Moving or erasing a piece reveals the terrain beneath it. Layout saves include builder terrain, not ordinary debug items. Activated checkpoints set each character's respawn position until removed.
+Save, load, undo, redo and clear terrain through Level building. Simple and Normal level builder contain the piece catalogues. Terrain pieces can overlap. All groups chunks into vertical sections. Whole-section placement is optional. Delete all tiles is in the Level building menu. Moving or erasing a piece reveals the terrain beneath it. Save layout and Load layout offer five separate slots, available after restarting. Slot 1 keeps the existing DesktopLevel.bin; the other slots use separate files beside the application. Clear layout deletes a selected saved slot. Delete all tiles clears the current build. Layout saves include builder terrain, water and slime, not ordinary debug items. Act sections do not duplicate objects available in Debug; terrain-bound transport controls accompany supported sections. Activated checkpoints set each character's respawn position until removed.
+
+Water blocks offer still pools, animated waves or the rippled tile surface. Purple Chemical Plant water has still and animated-surface variants. Chemical liquid offers harmful blue, normal bounce and high bounce; syringes change its behavior. Water is listed only for acts that contain it. Slime is saved with the layout. Drag any exposed part to move one; middle-click an exposed part to remove it. Newly placed advanced sections carry authored water where supported. Native decoration sequences animate; static props remain static.
 
 SOUND, BACKGROUNDS AND SETTINGS
-Sound settings controls music, effects, mute and intro/exit audio. Visual settings controls animated backgrounds, stage rotation, scroll speed and startup animations. Background scrolling can follow player movement or run automatically.
+Sound settings controls music, effects, mute and intro/exit audio. Visual settings controls animated backgrounds, stage rotation, scroll speed and startup animations. Background scrolling can follow player movement at the selected game scale or run automatically.
 
-Abilities and Behavior contain movement, window interaction, auto run and random spawn options. Random spawns in the main menu opens a configuration window for each mode. Choose item types, an item count, and an optional repeat interval (minimum 0.1 seconds). Create now spawns one batch; Apply saves without closing; Stop cancels spawning for that mode; OK saves and closes. Stop all random spawns stops every mode. Preferences save automatically. Pause in the main menu pauses gameplay. Information.txt is also included in the application folder.
+Abilities and Behavior contain movement, window interaction, auto run and random spawn options. Random spawns in the main menu opens a configuration window for each mode. Choose item types, an item count, and an optional repeat interval (minimum 0.1 seconds). Item arrows select eligible variants. Stop all random spawns stops every mode. Display settings groups game scale and Play on display selection; restart after saving either. Desktop floors in Behavior settings lists active displays. Disabled floors become death pits. Spawning uses nearby standable ground, or a falling entry when none is available. Character groups player selection, buddy selection and Buddy settings. Buddy exits with player starts enabled. Each character leaves using native animations; the scene fades after the last departing character leaves the screen. Preferences save automatically. Pause in the main menu pauses gameplay. Start / Stop performance report records a local CSV in PerformanceReports for troubleshooting. Information.txt is also included in the application folder.
 
 QUICK CONTROLS
 Arrows: move / look / crouch
@@ -42,8 +44,10 @@ Middle-click an item, terrain piece or boss: remove
 
 X: enter / leave item debug mode
 Debug arrows: move the placement preview
+Debug Tab: cycle categories
 Debug A / D: next / previous item
 Debug S: cycle variants
+Debug C: rotate; left/right for upright objects
 Debug Space or Z: place
 
 E: enter / leave level builder
@@ -54,7 +58,8 @@ Builder S / D: next / previous piece
 Builder Space or Z: place
 Builder Backspace: erase at the preview
 Builder U: undo terrain edit
-Hold A, S or D for one second to cycle faster.
+Builder Y: redo terrain edit
+Hold selection keys to speed up after one second, then again after three seconds.
 
 CREDITS
 Project direction, release artwork and gameplay recordings: DesktopDash.

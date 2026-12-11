@@ -1,0 +1,39 @@
+// Keep the original implementations available to the normal and rush paths.
+#define Desktop_SilverSonicUpdate chaosSingleSilverUpdate
+#define Desktop_SilverDefeated chaosSingleSilverDefeated
+#define Desktop_DDWUpdate chaosSingleDDWUpdate
+#define Desktop_DDWDefeated chaosSingleDDWDefeated
+#define Desktop_ShinobiUpdate chaosSingleShinobiUpdate
+#define Desktop_ShinobiDefeated chaosSingleShinobiDefeated
+#define Desktop_MysticUpdate chaosSingleMysticUpdate
+#define Desktop_GachaUpdate chaosSingleGachaUpdate
+#define Desktop_DERUpdate chaosSingleDERUpdate
+#define Desktop_HotaruUpdate chaosSingleHotaruUpdate
+#define Desktop_WeatherUpdate chaosSingleWeatherUpdate
+#define Desktop_WeatherDraw chaosSingleWeatherDraw
+#define Desktop_WeatherDefeated chaosSingleWeatherDefeated
+#define Desktop_WeatherHeld chaosSingleWeatherHeld
+#define Desktop_AdditionalBossDefeated chaosSingleAdditionalDefeated
+// Silver's implementation precedes this file, so its public definition is
+// renamed locally in DesktopBosses.inc instead.
+
+#define Desktop_MetalUpdate chaosSingleMetalUpdate
+#define Desktop_MetalDraw chaosSingleMetalDraw
+#define Desktop_RiderUpdate chaosSingleRiderUpdate
+#define Desktop_GigaUpdate chaosSingleGigaUpdate
+#define Desktop_GigaDefeat chaosSingleGigaDefeat
+#define Desktop_GunnerUpdate chaosSingleGunnerUpdate
+#define Desktop_GunnerDraw chaosSingleGunnerDraw
+#define Desktop_MeterDroidUpdate chaosSingleMeterUpdate
+#define Desktop_AmoebaDroidUpdate chaosSingleAmoebaUpdate
+#define Desktop_ShiversawUpdate chaosSingleShiverUpdate
+#define Desktop_ShiversawDraw chaosSingleShiverDraw
+#define Desktop_DBTowerUpdate chaosSingleDBUpdate
+#define Desktop_HeavyKingUpdate chaosSingleKingUpdate
+#define Desktop_DiveUpdate chaosSingleDiveUpdate
+#define Desktop_ScrewUpdate chaosSingleScrewUpdate
+#define Desktop_ScrewDraw chaosSingleScrewDraw
+
+#define bossOpponentTick chaosSingleOpponentTick
+#define bossOpponentLethal chaosSingleOpponentLethal
+#define bossOpponentDefeated chaosSingleOpponentDefeated

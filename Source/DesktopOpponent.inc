@@ -57,7 +57,7 @@ static void setOpponentController(int enabled){if(enabled&&(!hostileCPU||opponen
 static void Desktop_OpponentManualInputCurrent(void){EntityPlayer*p=(EntityPlayer*)SceneInfo->entity;RSDKControllerState*c=&opponent.input;p->left=c->keyLeft.down&&!c->keyRight.down;p->right=c->keyRight.down&&!c->keyLeft.down;p->up=c->keyUp.down&&!c->keyDown.down;p->down=c->keyDown.down&&!c->keyUp.down;p->jumpPress=c->keyC.press;p->jumpHold=c->keyC.down;desktopControllerTransform(p,c);}
 static void removeCurrentOpponent(void){
     if(opponent.instaSlot>=RESERVE_ENTITY_COUNT&&Shield){EntityShield*fx=RSDK_GET_ENTITY(opponent.instaSlot,Shield);if(fx->classID==Shield->classID&&fx->player==opponentPlayer())destroyEntity(fx);}
-    clearOpponentController();if(dragging&&dragPlayerSlot==opponentSlots[opponentIndex]){dragging=0;ReleaseCapture();}
+    clearOpponentController();if(dragging&&dragPlayerSlot==opponentSlots[opponentIndex]){dragging=0;releaseGameCapture();}
     if(hostileCPU){destroyEntitySlot(Desktop_PlayerAuxSlot(opponentPlayer(),0));destroyEntitySlot(Desktop_PlayerAuxSlot(opponentPlayer(),1));destroyEntitySlot(opponentSlots[opponentIndex]);}
     if(opponentSlots[opponentIndex]<4)globals->playerID&=~(0xFFU<<(opponentSlots[opponentIndex]*8));memset(&opponent,0,sizeof(opponent));opponentRecount();
 }
@@ -339,11 +339,9 @@ static int opponentBeforeCurrent(EntityPlayer*b){
     }else if(opponent.flightCooldown>0&&b->onGround)opponent.flightCooldown--;
     opponent.wasFlying=flying;
 
-    if(opponent.dying||b->deathType||b->state==Player_State_Death||b->state==Player_State_HoldRespawn){
-        if(!opponent.dying){bossOpponentDefeated();clearOpponentController();opponent.dying=1;b->deathType=0;b->state=Player_State_Static;b->interaction=false;b->onGround=false;
-            b->superState=SUPERSTATE_NONE;b->isTransforming=false;b->velocity=(Vector2){0,-fixed(6)};b->groundVel=0;b->blinkTimer=0;
-            RSDK.SetSpriteAnimation(opponentFrames(b->characterID),ANI_DIE,&b->animator,true,0);logLine("OPPONENT defeated; no automatic respawn");}
-        b->deathType=0;b->state=Player_State_Static;b->visible=true;b->velocity.y+=0x3800;b->position.y+=b->velocity.y;
+    if(opponent.dying||b->deathType||b->state==Player_State_Death||b->state==Player_State_Drown||b->state==Player_State_HoldRespawn){
+        if(!opponent.dying){bossOpponentDefeated();clearOpponentController();opponent.dying=1;desktopDeathPresentation(b);logLine("OPPONENT defeated; no automatic respawn");}
+        b->deathType=0;b->state=b->animator.animationID==ANI_DROWN?Player_State_Drown:Player_State_Death;b->visible=true;desktopDeathMotion(b);
         if(++opponent.dying>120||b->position.y>fixed(worldH+96))removeCurrentOpponent();return 1;
     }
     opponent.flightContact=0;
@@ -469,7 +467,7 @@ int Desktop_OpponentSuperMonitorCurrent(EntityPlayer*p){opponent.allowTransform=
 int Desktop_PlayerPhases(EntityPlayer*p){int saved=opponentIndex,n=opponentIndexFor(p);if(n>=0)opponentIndex=n;int result=Desktop_PlayerPhasesCurrent(p);opponentIndex=saved;return result;}
 static int desktopRayTimers[PLAYER_COUNT][2],desktopRaySaved[PLAYER_COUNT][2];
 void Desktop_RaySfxDecay(void){for(int i=0;i<PLAYER_COUNT;i++){desktopRayTimers[i][0]=MAX(0,desktopRayTimers[i][0]-16);desktopRayTimers[i][1]=MAX(0,desktopRayTimers[i][1]-8);}}
-int Desktop_RaySfxLevel(int swoop){if(!ready&&!nativeBossMode())return swoop?Player->raySwoopTimer:Player->rayDiveTimer;int level=0;for(int i=0;i<PLAYER_COUNT;i++){EntityPlayer*p=RSDK_GET_ENTITY(i,Player);if(p->classID==Player->classID&&p->characterID==ID_RAY&&p->state==Player_State_RayGlide&&p->interaction)level=MAX(level,desktopRayTimers[i][!!swoop]);}return level;}
+int Desktop_RaySfxLevel(int swoop){if(!ready&&!nativeBossMode())return swoop?Player->raySwoopTimer:Player->rayDiveTimer;int level=0;for(int i=0;i<PLAYER_COUNT;i++){EntityPlayer*p=RSDK_GET_ENTITY(i,Player);if(p->classID==Player->classID&&p->characterID==ID_RAY&&p->state==Player_State_RayGlide&&(p->interaction||(lifecycleMode==2&&lifecycleExitOwnsPlayer(p))))level=MAX(level,desktopRayTimers[i][!!swoop]);}return level;}
 void Desktop_BeginPlayerPalette(EntityPlayer*p){int ray=RSDK.GetEntitySlot(p);if(p->characterID==ID_RAY&&ray>=0&&ray<PLAYER_COUNT){desktopRaySaved[ray][0]=Player->rayDiveTimer;desktopRaySaved[ray][1]=Player->raySwoopTimer;Player->rayDiveTimer=desktopRayTimers[ray][0];Player->raySwoopTimer=desktopRayTimers[ray][1];}int saved=opponentIndex,n=opponentIndexFor(p);if(n>=0)opponentIndex=n;Desktop_BeginPlayerPaletteCurrent(p);opponentIndex=saved;}
 void Desktop_EndPlayerPalette(EntityPlayer*p){int ray=RSDK.GetEntitySlot(p);if(p->characterID==ID_RAY&&ray>=0&&ray<PLAYER_COUNT){desktopRayTimers[ray][0]=Player->rayDiveTimer;desktopRayTimers[ray][1]=Player->raySwoopTimer;Player->rayDiveTimer=desktopRaySaved[ray][0];Player->raySwoopTimer=desktopRaySaved[ray][1];}int saved=opponentIndex,n=opponentIndexFor(p);if(n>=0)opponentIndex=n;Desktop_EndPlayerPaletteCurrent(p);opponentIndex=saved;}
 int Desktop_OpponentRingTouch(EntityPlayer*b,EntityRing*r){int saved=opponentIndex,n=opponentIndexFor(b);if(n>=0)opponentIndex=n;int result=Desktop_OpponentRingTouchCurrent(b,r);opponentIndex=saved;return result;}

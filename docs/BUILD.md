@@ -1,7 +1,7 @@
 # Build Sonic Windows Mania
 
 The source package contains the desktop adapters and patches used by version
-1.2. Retail Sonic Mania data is required separately to run it.
+1.3. Retail Sonic Mania data is required separately to run it.
 
 ## Tools
 

@@ -52,7 +52,7 @@ int Desktop_ERZActive(void){return ready&&boss.kind==13;}
 int Desktop_ERZHoverX(void){return fixed(erzHoverX);}
 int Desktop_ERZExitY(void){return fixed(worldH+128);}
 int Desktop_ERZHeld(void){return Desktop_ERZActive()&&(additionalHeld()||DebugMode->debugActive||respawnTimer||gameOver);}
-static int erzEntity(Entity*e){return boss.kind==13&&e&&((PhantomKing&&e->classID==PhantomKing->classID)||(KleptoMobile&&e->classID==KleptoMobile->classID)||(PKingAttack&&e->classID==PKingAttack->classID)||(PhantomRuby&&e->classID==PhantomRuby->classID)||(ChaosEmerald&&e->classID==ChaosEmerald->classID&&RSDK.GetEntitySlot(e)>=boss.base+8&&RSDK.GetEntitySlot(e)<boss.base+15));}
+static int erzEntity(Entity*e){return chaosSame(e)&&boss.kind==13&&e&&((PhantomKing&&e->classID==PhantomKing->classID)||(KleptoMobile&&e->classID==KleptoMobile->classID)||(PKingAttack&&e->classID==PKingAttack->classID)||(PhantomRuby&&e->classID==PhantomRuby->classID)||(ChaosEmerald&&e->classID==ChaosEmerald->classID&&RSDK.GetEntitySlot(e)>=boss.base+8&&RSDK.GetEntitySlot(e)<boss.base+15));}
 static void erzVector(Vector2*v,int dx,int dy){v->x+=dx;v->y+=dy;}
 static void erzShiftMachine(int king,int dx,int dy){
  int first=boss.base+(king?1:4),last=boss.base+(king?4:8);

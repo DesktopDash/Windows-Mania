@@ -5,6 +5,8 @@
 #include <algorithm>
 using namespace RSDK;
 static HWND wallpaperWindow,wallpaperHost,wallpaperIcons;
+static int wallpaperSurfaceAlpha=255;static RECT wallpaperDisplayBounds={};static bool wallpaperDisplayLimited;
+static RECT wallpaperBounds(){if(wallpaperDisplayLimited)return wallpaperDisplayBounds;int x=GetSystemMetrics(SM_XVIRTUALSCREEN),y=GetSystemMetrics(SM_YVIRTUALSCREEN);return {x,y,x+GetSystemMetrics(SM_CXVIRTUALSCREEN),y+GetSystemMetrics(SM_CYVIRTUALSCREEN)};}
 static HANDLE wallpaperParent;
 static bool wallpaperReady,wallpaperPainted;
 static int wallpaperFrames;
@@ -141,17 +143,17 @@ static bool wallpaperCreate(){
     auto setDpi=(HANDLE(WINAPI*)(HANDLE))GetProcAddress(user32,"SetThreadDpiAwarenessContext");
     if(getDpi&&setDpi)setDpi(getDpi(wallpaperHost));
     WNDCLASSA wc={};wc.hInstance=GetModuleHandle(nullptr);wc.lpfnWndProc=wallpaperProc;wc.lpszClassName="DesktopManiaStageBackground";RegisterClassA(&wc);
-    int x=GetSystemMetrics(SM_XVIRTUALSCREEN),y=GetSystemMetrics(SM_YVIRTUALSCREEN),width=GetSystemMetrics(SM_CXVIRTUALSCREEN),height=GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    RECT bounds=wallpaperBounds();int x=bounds.left,y=bounds.top,width=bounds.right-bounds.left,height=bounds.bottom-bounds.top;
     POINT p={x,y};ScreenToClient(wallpaperHost,&p);
     // Unmanifested Win32 apps can silently reject WS_EX_LAYERED at child creation.
     // Create a hidden top-level window, then attach it before making it visible.
     SetLastError(0);
-    wallpaperWindow=CreateWindowExA(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_TRANSPARENT|(wallpaperIcons?WS_EX_LAYERED:0),wc.lpszClassName,"Desktop Mania stage background",WS_POPUP,x,y,width,height,nullptr,nullptr,wc.hInstance,nullptr);
+    wallpaperWindow=CreateWindowExA(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_TRANSPARENT|((wallpaperIcons||wallpaperSurfaceAlpha<255)?WS_EX_LAYERED:0),wc.lpszClassName,"Desktop Mania stage background",WS_POPUP,x,y,width,height,nullptr,nullptr,wc.hInstance,nullptr);
     if(!wallpaperWindow){if(wallpaperLog){fprintf(wallpaperLog,"HOST create failed error=%lu\n",GetLastError());fflush(wallpaperLog);}return false;}
     SetWindowLongPtrA(wallpaperWindow,GWL_STYLE,WS_CHILD|WS_CLIPSIBLINGS|WS_CLIPCHILDREN);
     SetLastError(0);SetParent(wallpaperWindow,wallpaperHost);
     if(GetParent(wallpaperWindow)!=wallpaperHost){if(wallpaperLog){fprintf(wallpaperLog,"HOST attach failed error=%lu\n",GetLastError());fflush(wallpaperLog);}DestroyWindow(wallpaperWindow);wallpaperWindow=nullptr;return false;}
-    if(wallpaperIcons&&!SetLayeredWindowAttributes(wallpaperWindow,0,255,LWA_ALPHA)){if(wallpaperLog){fprintf(wallpaperLog,"HOST alpha failed error=%lu\n",GetLastError());fflush(wallpaperLog);}DestroyWindow(wallpaperWindow);wallpaperWindow=nullptr;return false;}
+    if((wallpaperIcons||wallpaperSurfaceAlpha<255)&&!SetLayeredWindowAttributes(wallpaperWindow,0,(BYTE)wallpaperSurfaceAlpha,LWA_ALPHA)){if(wallpaperLog){fprintf(wallpaperLog,"HOST alpha failed error=%lu\n",GetLastError());fflush(wallpaperLog);}DestroyWindow(wallpaperWindow);wallpaperWindow=nullptr;return false;}
     if(!SetWindowPos(wallpaperWindow,wallpaperIcons?wallpaperIcons:HWND_TOP,p.x,p.y,width,height,SWP_NOACTIVATE|SWP_FRAMECHANGED)){if(wallpaperLog){fprintf(wallpaperLog,"HOST positioning failed error=%lu\n",GetLastError());fflush(wallpaperLog);}DestroyWindow(wallpaperWindow);wallpaperWindow=nullptr;return false;}
     if(wallpaperLog){fprintf(wallpaperLog,"HOST attached window=%p parent=%p layered=%d bounds=%d,%d,%d,%d\n",(void*)wallpaperWindow,(void*)GetParent(wallpaperWindow),wallpaperIcons!=nullptr,(int)p.x,(int)p.y,width,height);fflush(wallpaperLog);}
     return true;
@@ -237,6 +239,7 @@ extern "C" __declspec(dllexport) void Desktop_BackgroundCleanTiles(){
     if(any)for(int n=0;n<TILESET_SIZE*4;n++)if(keys[tilesetPixels[n]])tilesetPixels[n]=0;
 }
 static BOOL CALLBACK wallpaperPaintMonitor(HMONITOR,HDC,LPRECT rect,LPARAM data){
+    RECT clipped,bounds=wallpaperBounds();if(!IntersectRect(&clipped,rect,&bounds))return TRUE;rect=&clipped;
     HDC dc=(HDC)data;int w=wallpaperPixelWidth,h=wallpaperPixelHeight,dw=rect->right-rect->left,dh=rect->bottom-rect->top;
     POINT p={rect->left,rect->top};ScreenToClient(wallpaperWindow,&p);
     BITMAPINFO bi={};bi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);bi.bmiHeader.biWidth=w;bi.bmiHeader.biHeight=-h;bi.bmiHeader.biPlanes=1;bi.bmiHeader.biBitCount=32;bi.bmiHeader.biCompression=BI_RGB;
@@ -285,7 +288,7 @@ static bool wallpaperMaintain(bool repaint=false){
   if(wallpaperWindow&&(GetParent(wallpaperWindow)!=wallpaperHost||!wallpaperUsableHost(wallpaperHost)||wallpaperCloaked(wallpaperWindow))){HWND old=wallpaperWindow;wallpaperWindow=nullptr;DestroyWindow(old);wallpaperHealthLog("reattach");}
   if(!wallpaperWindow&&!wallpaperCreate())return false;if(!wallpaperWindow)return false;
   WallpaperDpiScope hostDpi;
-  int x=GetSystemMetrics(SM_XVIRTUALSCREEN),y=GetSystemMetrics(SM_YVIRTUALSCREEN),width=GetSystemMetrics(SM_CXVIRTUALSCREEN),height=GetSystemMetrics(SM_CYVIRTUALSCREEN);POINT pt={x,y};ScreenToClient(wallpaperHost,&pt);RECT rect={};GetWindowRect(wallpaperWindow,&rect);HWND previous=GetWindow(wallpaperWindow,GW_HWNDPREV);
+  RECT bounds=wallpaperBounds();int x=bounds.left,y=bounds.top,width=bounds.right-bounds.left,height=bounds.bottom-bounds.top;POINT pt={x,y};ScreenToClient(wallpaperHost,&pt);RECT rect={};GetWindowRect(wallpaperWindow,&rect);HWND previous=GetWindow(wallpaperWindow,GW_HWNDPREV);
   bool repair=oldHost!=wallpaperHost||oldIcons!=wallpaperIcons||!IsWindowVisible(wallpaperWindow)||rect.left!=x||rect.top!=y||rect.right-rect.left!=width||rect.bottom-rect.top!=height||(wallpaperIcons?previous!=wallpaperIcons:GetTopWindow(wallpaperHost)!=wallpaperWindow);
   if(repair){if(!SetWindowPos(wallpaperWindow,wallpaperIcons?wallpaperIcons:HWND_TOP,pt.x,pt.y,width,height,SWP_NOACTIVATE|SWP_SHOWWINDOW))return false;wallpaperHealthLog("visibility-or-placement-restored");}
   if(now>=wallpaperHealthLogAt){wallpaperHealthLogAt=now+60000;wallpaperHealthLog("heartbeat");}
@@ -306,7 +309,7 @@ extern "C" __declspec(dllexport) int Desktop_BackgroundSurfaceFaultTest(int mode
  else if(mode==3)SetParent(wallpaperWindow,nullptr);
  wallpaperHealthAt=0;return 1;
 }
-extern "C" __declspec(dllexport) int Desktop_BackgroundSurfaceStatus(){RECT r={};if(!wallpaperWindow||!IsWindow(wallpaperWindow)||!IsWindowVisible(wallpaperWindow)||!IsWindowVisible(wallpaperHost)||GetParent(wallpaperWindow)!=wallpaperHost||wallpaperCloaked(wallpaperWindow))return 0;GetWindowRect(wallpaperWindow,&r);return r.right-r.left==GetSystemMetrics(SM_CXVIRTUALSCREEN)&&r.bottom-r.top==GetSystemMetrics(SM_CYVIRTUALSCREEN);}
+extern "C" __declspec(dllexport) int Desktop_BackgroundSurfaceStatus(){RECT r={};if(!wallpaperWindow||!IsWindow(wallpaperWindow)||!IsWindowVisible(wallpaperWindow)||!IsWindowVisible(wallpaperHost)||GetParent(wallpaperWindow)!=wallpaperHost||wallpaperCloaked(wallpaperWindow))return 0;GetWindowRect(wallpaperWindow,&r);RECT bounds=wallpaperBounds();return EqualRect(&r,&bounds);}
 
 extern "C" __declspec(dllexport) uintptr_t Desktop_BackgroundSurfaceWindow(){return (uintptr_t)wallpaperWindow;}
 
@@ -322,7 +325,12 @@ extern "C" __declspec(dllexport) void Desktop_BackgroundSoakStep(){if(getenv("DE
 #include "desktop-startup-engine.inc"
 
 extern "C" __declspec(dllexport) void Desktop_BackgroundSurfaceAlpha(int alpha){
- if(!wallpaperWindow)return;
+ alpha=std::max(0,std::min(255,alpha));if(alpha==wallpaperSurfaceAlpha)return;wallpaperSurfaceAlpha=alpha;if(!wallpaperWindow)return;
+ if(alpha==255&&!wallpaperIcons){SetWindowLongPtr(wallpaperWindow,GWL_EXSTYLE,GetWindowLongPtr(wallpaperWindow,GWL_EXSTYLE)&~(LONG_PTR)WS_EX_LAYERED);return;}
  SetWindowLongPtr(wallpaperWindow,GWL_EXSTYLE,GetWindowLongPtr(wallpaperWindow,GWL_EXSTYLE)|WS_EX_LAYERED);
  SetLayeredWindowAttributes(wallpaperWindow,0,(BYTE)std::max(0,std::min(255,alpha)),LWA_ALPHA);
 }
+
+extern "C" __declspec(dllexport) int Desktop_BackgroundSurfaceOpacity(){return wallpaperSurfaceAlpha;}
+
+extern "C" __declspec(dllexport) void Desktop_BackgroundSurfaceBounds(int x,int y,int w,int h){if(w<=0||h<=0)return;wallpaperDisplayBounds={x,y,x+w,y+h};wallpaperDisplayLimited=true;}
