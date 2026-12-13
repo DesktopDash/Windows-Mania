@@ -208,4 +208,4 @@ Infinity HUD icon: [Icons8](https://icons8.com).
 See [credits](docs/CREDITS.txt) and [license information](LICENSES.md).
 The bundled licenses are not replaced by a blanket project-wide license.
 
-**AI disclosure:** Project code is developed with AI assistance. All in-game artwork is human-made.
+Project code is AI assisted, all art human made.
