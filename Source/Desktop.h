@@ -174,6 +174,7 @@ int Desktop_BossTargetAlive(EntityPlayer*);
 
 int Desktop_LevelObjectSuspended(void*);
 
+int Desktop_NativePlatformUpdate(void*);
 int Desktop_CPZPlatformBegin(void*);
 void Desktop_CPZPlatformEnd(int);
 
@@ -208,3 +209,44 @@ void*Desktop_ZipLinePrevious(void*);
 void Desktop_ZipLineDrawBounds(void*);
 
 int Desktop_BossSameEncounter(Entity*);
+
+int Desktop_SPZObjectUpdate(void*);
+void Desktop_SPZChild(void*,void*);
+int Desktop_SPZSameGroup(void*,void*);
+void Desktop_SPZBackgroundAudit(void*);
+
+int Desktop_SPZ2Update(void*);
+int Desktop_SPZ2LottoStatic(void);
+void*Desktop_SPZCableNode(void*,int);
+void Desktop_SPZLineBounds(int,int,int,int);
+void Desktop_SPZCableAbort(void*);
+int Desktop_SPZLottoCanCapture(void*,void*);
+
+void Desktop_SPZLottoUI(void*,void*,int);
+void Desktop_SPZLottoUIEntry(void*);
+int Desktop_SPZLottoUIKeep(void*);
+
+int Desktop_PlatformPushLanding(void*);
+
+int Desktop_SPZInverterAccept(void*,void*);
+void Desktop_SPZInverterClaim(void*,void*);
+int Desktop_SPZInverterOutside(void*,void*);
+
+EntityPlayer *Desktop_FlightPassenger(EntityPlayer*);
+EntityPlayer *Desktop_FlightCarrier(EntityPlayer*);
+
+// Scoped dummy ice traction; ordinary Mania movement is unchanged.
+int Desktop_PlayerSlippery(EntityPlayer *player);
+
+int Desktop_StickyEscape(EntityPlayer *player);
+int Desktop_RandomMonitor(EntityPlayer *owner);
+
+int Desktop_SPZScriptOwns(EntityPlayer*);
+void Desktop_SPZLottoCapture(void*,EntityPlayer*);
+
+void Desktop_SPZFunnelCapture(void*,EntityPlayer*);
+
+int Desktop_PlayfulHurt(EntityPlayer*);
+
+void Desktop_SonicRunFrames(uint16 file);
+void Desktop_ResetSonicRunFrames(void);

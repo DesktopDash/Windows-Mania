@@ -1,0 +1,31 @@
+static void spz8Checks(void){
+ int oldTimer=Zone->timer,oldSurfaces=surfaceCount;Surface savedSurfaces[256];memcpy(savedSurfaces,surfaces,sizeof(surfaces));setBuddy(0);removeOpponent();DebugMode->debugActive=false;editorMode=0;
+ DesktopDisplay savedDisplays[DESKTOP_DISPLAY_LIMIT];memcpy(savedDisplays,desktopDisplays,sizeof(savedDisplays));int savedDisplayCount=desktopDisplayCount;desktopDisplayCount=1;memset(desktopDisplays,0,sizeof(desktopDisplays));desktopDisplays[0].floor=1;desktopDisplays[0].rect=(RECT){originX,originY,originX+physicalW,originY+physicalH};int falls=0,cases=0;for(int variant=0;variant<2;variant++)for(int dx=-96;dx<=96;dx+=16){clearItems();editorClearAll();resetPlayer();surfaceCount=0;EntityPlayer*p=player();p->stateInput=StateMachine_None;p->blinkTimer=60000;p->applyJumpCap=false;
+ int floor=displayDesktopFloorAt(400,0,worldH+100,NULL,NULL);if(floor<0)floor=worldH;
+ cpzPresetCreate(spzFind("SPZ2:FilmReel"),variant,400,floor-70);p->position=(Vector2){fixed(400+dx),fixed(floor-22)};p->onGround=false;p->state=Player_State_Air;p->velocity=(Vector2){0,-fixed(7)};RSDK.SetSpriteAnimation(p->aniFrames,ANI_JUMP,&p->animator,true,0);
+ int fail=0,maxY=0;for(int t=0;t<150;t++){spz2Revision5Step();maxY=MAX(maxY,p->position.y>>16);fail|=(p->position.y>>16)>floor+4;}
+ cases++;falls+=fail;char line[180];snprintf(line,sizeof(line),"SPZ8 REEL variant=%d dx=%d passed=%d maxY=%d floor=%d mode=%d pos=%d,%d",variant,dx,!fail,maxY,floor,p->collisionMode,p->position.x>>16,p->position.y>>16);logLine(line);
+ }
+ for(int height=32;height<=80;height+=24)for(int side=-1;side<=1;side+=2)for(int count=1;count<=3;count+=2){clearItems();editorClearAll();resetPlayer();EntityPlayer*p=player();p->stateInput=StateMachine_None;p->blinkTimer=60000;p->right=side>0;p->left=side<0;
+ surfaceCount=1;surfaces[0]=(Surface){0};surfaces[0].h=(HWND)1;surfaces[0].l=100;surfaces[0].rgt=700;surfaces[0].t=300;surfaces[0].b=300+height;
+ static void(*windows)(int*,int,int,int);if(!windows)windows=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_EditorWindows");int rects[]={100,300,700,300+height};if(windows)windows(rects,1,worldH,0);
+ for(int n=0;n<count;n++)cpzPresetCreate(spzFind("SPZ2:PathInverter"),0,300+n*80,316);
+ p->position=(Vector2){fixed(side>0?180:420+(count-1)*80),fixed(280)};p->state=Player_State_Ground;p->onGround=true;p->groundVel=p->velocity.x=fixed(6*side);p->angle=p->collisionMode=0;
+ int captured=0,roof=0,stuck=0;for(int t=0;t<100;t++){spz2Revision5Step();captured|=p->tileCollisions==TILECOLLISION_NONE;roof+=p->onGround&&p->collisionMode==CMODE_ROOF&&p->position.y>fixed(300+height);stuck+=captured&&p->groundVel==0;}
+ char line[180];snprintf(line,sizeof(line),"SPZ8 INVERTER passed=%d height=%d direction=%d count=%d captured=%d roofFrames=%d stuckFrames=%d",captured&&roof>3&&!stuck,height,side,count,captured,roof,stuck);logLine(line);
+ }
+ clearItems();spz2Tick();resetPlayer();desktopDisplayCount=savedDisplayCount;memcpy(desktopDisplays,savedDisplays,sizeof(savedDisplays));surfaceCount=oldSurfaces;memcpy(surfaces,savedSurfaces,sizeof(surfaces));Zone->timer=oldTimer;char line[100];snprintf(line,sizeof(line),"SPZ8 REEL SUMMARY passed=%d cases=%d fallThrough=%d",!falls,cases,falls);logLine(line);
+}
+
+static void spz8TVChecks(void){int(*check)(void)=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_TestBackgroundTVChecks");int absent=1;for(int n=0;n<DebugMode->itemCount;n++)absent&=DebugMode->classIDs[n]!=EggTV->classID;int visual=check&&check();static uint8 saved[262144];int persists=editorBytes<=sizeof(saved);if(persists){memcpy(saved,editorData(),editorBytes);persists=editorFilePath(0,"test-tv-layout8.bin");editorClearAll();persists&=editorFilePath(1,"test-tv-layout8.bin");persists&=!memcmp(saved,editorData(),editorBytes);}char line[160];snprintf(line,sizeof(line),"SPZ8 BACKGROUND TV passed=%d standaloneDebugEntryRemoved=%d savedSourceSections=%d",visual&&absent&&persists,absent,persists);logLine(line);}
+static void spz8TVPicture(void){clearItems();editorClearAll();resetPlayer();DebugMode->debugActive=false;editorMode=0;int(*fixture)(void)=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_TestBackgroundTVFixture");if(fixture)fixture();player()->position=(Vector2){fixed(100),fixed(worldH-20)};player()->state=Player_State_Static;woodrowRecordIndex=0;woodrowRecordRemaining=1;spzPictureDelay=2;spzRecordMode=1;debugPreviewCapture=0;logLine("SPZ1 RECORD started=1");}
+
+static void spz8InverterPicture(void){clearItems();editorClearAll();resetPlayer();setBuddy(0);removeOpponent();DebugMode->debugActive=false;editorMode=0;EntityPlayer*p=player();p->stateInput=StateMachine_None;p->blinkTimer=60000;
+ int root=cpzPresetCreate(spzFind("SPZ2:PathInverter"),0,400,300);EntityPathInverter*i=RSDK_GET_ENTITY(root,PathInverter);surfaceCount=1;surfaces[0]=(Surface){0};surfaces[0].l=200;surfaces[0].rgt=700;surfaces[0].t=284;surfaces[0].b=344;surfaces[0].h=(HWND)1;int rects[]={200,284,700,344};void(*windows)(int*,int,int,int)=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_EditorWindows");if(windows)windows(rects,1,worldH,0);
+ p->position=(Vector2){fixed(300),fixed(264)};p->state=Player_State_Ground;p->onGround=true;p->groundVel=p->velocity.x=fixed(6);p->right=true;p->left=false;
+ int captured=0;for(int t=0;t<80;t++){spz2Revision5Step();captured|=i->playerPtrs[0]!=NULL;if(captured&&!i->playerPtrs[0]&&p->collisionMode==CMODE_ROOF)break;}p->state=Player_State_Static;p->onGround=false;p->groundVel=0;p->velocity=(Vector2){0,0};p->blinkTimer=0;p->visible=true;
+ woodrowRecordIndex=0;woodrowRecordRemaining=1;spzPictureDelay=2;spzRecordMode=1;debugPreviewCapture=0;logLine("SPZ1 RECORD started=1");
+}
+
+static void tv9Checks(void){int(*check)(void)=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_TestTV9Opacity");char line[100];snprintf(line,sizeof(line),"TV9 OPACITY passed=%d",check?check():0);logLine(line);}
+static void tv9Picture(void){clearItems();editorClearAll();resetPlayer();DebugMode->debugActive=false;editorMode=0;int(*fixture)(void)=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_TestTV9Picture");if(fixture)fixture();player()->position=(Vector2){fixed(100),fixed(worldH-20)};player()->state=Player_State_Static;woodrowRecordIndex=0;woodrowRecordRemaining=1;spzPictureDelay=2;spzRecordMode=1;debugPreviewCapture=0;logLine("SPZ1 RECORD started=1");}

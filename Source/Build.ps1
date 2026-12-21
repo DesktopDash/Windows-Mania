@@ -31,10 +31,16 @@ $sources=([regex]::Match($cmake,'set\(RETRO_FILES\s+([\s\S]*?)\)').Groups[1].Val
 $engineArgs=@('c++','-target','x86_64-windows-gnu','-std=c++17','-O2','-s','-DSCREEN_XMAX=6400','-DSCREEN_YSIZE=1200','-DRSDK_USE_DESKTOP=1','-DRETRO_REVISION=3','-DRETRO_USE_MOD_LOADER=1','-DRETRO_MOD_LOADER_VER=2','-DRETRO_STANDALONE=1','-DRETRO_DISABLE_PLUS=1',"-I$engine/RSDKv5","-I$engine/dependencies/all","-I$engine/dependencies/all/tinyxml2","-I$engine/dependencies/all/iniparser")
 $engineArgs+=@(("-ffile-prefix-map="+$checkout+"=Source"),("-ffile-prefix-map="+$checkout.Replace('\','/')+"=Source"))
 $engineArgs+=$sources
-$engineArgs+=@("$buildRoot/miniz.obj","$PSScriptRoot/desktop-video.cpp","$PSScriptRoot/desktop-editor-engine.cpp","$PSScriptRoot/desktop-background-engine.cpp","$PSScriptRoot/desktop-lifecycle-engine.cpp",'-Wl,--subsystem,windows','-luser32','-lgdi32','-lshell32','-lwinmm','-lcomctl32','-ladvapi32','-lcomdlg32','-o',"$artifacts/Windows Mania.exe")
+$engineArgs+=@("$buildRoot/miniz.obj","$PSScriptRoot/desktop-dummy-media.cpp","$PSScriptRoot/desktop-video.cpp","$PSScriptRoot/desktop-editor-engine.cpp","$PSScriptRoot/desktop-background-engine.cpp","$PSScriptRoot/desktop-lifecycle-engine.cpp",'-Wl,--subsystem,windows','-luser32','-lgdi32','-lshell32','-lwinmm','-lcomctl32','-ladvapi32','-lcomdlg32','-lgdiplus','-lole32','-lmfuuid','-luuid','-lshlwapi','-lwininet','-o',"$artifacts/Windows Mania.exe")
 & $Zig rc /I "$PSScriptRoot" /fo "$buildRoot/windows-zone-version.res" "$PSScriptRoot/windows-zone-version.rc"
 if($LASTEXITCODE -ne 0){throw 'Version resource build failed'}
 $engineArgs+="$buildRoot/windows-zone-version.res"
 & $Zig @engineArgs
 if($LASTEXITCODE -ne 0){throw 'Engine build failed'}
 Write-Host "Built executable and DLL in $artifacts"
+
+Copy-Item "$PSScriptRoot/WebView2Loader.dll" $artifacts -Force
+
+# The updater uses the same pinned miniz source as the engine.
+& $Zig c++ -target x86_64-windows-gnu -std=c++17 -O2 -s -municode '-Wl,--subsystem,windows' "-I$engine/dependencies/all/miniz" "$PSScriptRoot/windows-mania-updater.cpp" "$buildRoot/miniz.obj" -luser32 -lshell32 -lole32 -lwinhttp -lbcrypt -lcomctl32 -o "$artifacts/Windows Mania Updater.exe"
+if($LASTEXITCODE -ne 0){throw 'Updater build failed'}

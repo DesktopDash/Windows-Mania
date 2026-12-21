@@ -3,9 +3,13 @@ static int(*editorWaterCreate)(int,int,int,int,int),(*editorWaterHit)(int,int,in
 static int editorWaterDragging,editorWaterResize,editorWaterOwner,editorWaterGrabX,editorWaterGrabY,editorWaterOriginal[5],editorWaterSnap=1;
 static void builderWaterPreview(int,int,int);
 static int editorWholeSection,editorOlderBytes;
+static int editorLimitDX,editorLimitDY;
+static int editorSilhouettesVisible;
+static int(*editorSilhouettePixel)(int,int),(*editorSilhouetteBounds)(int,int,int,int);
 static int(*editorSection)(int,int*,int),(*editorFeatures)(int*,int),(*editorForegroundPixel)(int,int);
 static uint32 (*editorRevision)(void);
 static void (*editorWorld)(int,int);
+static void (*editorScreenWalls)(int);
 static void (*editorAlignLast)(int,int);static int editorLegacyBytes;
 static void (*editorWindows)(int*,int,int,int);static int editorPreviewDX,editorPreviewDY;
 static int (*editorDragInfo)(int*);static void (*editorDragSnap)(int,int,int);
@@ -44,7 +48,7 @@ int Desktop_EditorActive(void){return editorMode && DebugMode->debugActive;}
 static int editorVariants(void){return editorCategory==8?8:editorCategory==7?editorCount(4):editorCategory==6?editorCount(3):editorCategory<3?editorCount(editorCategory):editorCategory==3?4:editorCategory==4?editorDecorationChoiceCount:0;}
 static void editorToggle(void){
     if(!editorCapture)return;
-    if(editorMode && DebugMode->debugActive){editorMode=0;if(DebugMode->debugActive)toggleDebug();}
+    if(editorMode && DebugMode->debugActive){player()->position.x=CLAMP(player()->position.x,0,fixed(worldW-1));player()->position.y=CLAMP(player()->position.y,0,fixed(worldH-1));editorMode=0;if(DebugMode->debugActive)toggleDebug();}
     else{if(!DebugMode->debugActive)toggleDebug();editorMode=1;}
 }
 static int editorProp(int category,int variant,int x,int y){
@@ -56,21 +60,26 @@ static int editorProp(int category,int variant,int x,int y){
     SceneInfo->entity=save;return created?RSDK.GetEntitySlot(created):-1;
 }
 static void editorChangeAct(int n){if(editorSelectAct(n)){editorAct=n;editorLoadDecorationChoices(n);editorVariant=0;if(editorCategory==8&&editorHasWater&&!editorHasWater(n))editorCategory=0;if((editorCategory==6&&n)||(editorCategory==4&&!editorDecorationChoiceCount))editorCategory=0;}else{char text[120];snprintf(text,sizeof(text),"No 2D tile sections could be loaded for %s %s.",editorActZone(n),editorActName(n));logLine(text);}}
-static int editorPlacement(int id,int x,int y,int*px,int*py){editorPreviewDX=editorPreviewDY=0;int size[3]={128,128,0},anchor[4]={0};editorSize(id,size);editorAnchor(id,anchor);
+static int editorPlacement(int id,int x,int y,int*px,int*py){editorLimitDX=editorLimitDY=editorPreviewDX=editorPreviewDY=0;int size[3]={128,128,0},anchor[4]={0};editorSize(id,size);editorAnchor(id,anchor);
     *px=((x-size[0]/2+8)/16)*16;*py=((y-size[1]/2+8)/16)*16;
     if(editorCategory==6){*py=((y-anchor[3]+8)/16)*16;int height,angle;if(!size[2]&&editorFloor(*px-1,y-32,y+32,0,&height,&angle))*py=((height-anchor[3]+8)/16)*16;else if(!size[2]&&abs(y-worldH)<32)*py=((worldH-anchor[3]+8)/16)*16;}
     if(size[2]){int height=y,angle;int ex=size[2]>0?x-size[0]:x+size[0];
         if(abs(size[2])==1){int floor=worldH;for(int n=0;n<surfaceCount;n++)if(surfaces[n].taskbar&&x>=surfaces[n].l&&x<surfaces[n].rgt)floor=MIN(floor,surfaces[n].t);if(abs(y-floor)<24)height=floor;else{int terrain;if(editorFloor(ex,y-16,y+16,0,&terrain,&angle))height=terrain;}}
         *px=((x-anchor[0]+8)/16)*16;*py=((height-anchor[3]+8)/16)*16;editorPreviewDX=x-anchor[0]-*px;editorPreviewDY=height-anchor[3]-*py;
-        if(snapRamps){Surface*best=NULL;int distance=96*96;for(int n=0;n<surfaceCount;n++){Surface*w=&surfaces[n];if(w->taskbar)continue;int edge=size[2]>0?w->l:w->rgt,joinY=height-anchor[3]+anchor[1];int nearY=CLAMP(joinY,w->t,w->b);int d=(x-edge)*(x-edge)+(joinY-nearY)*(joinY-nearY);if(d<distance){best=w;distance=d;}}if(best){int edge=size[2]>0?best->l:best->rgt;*px=((edge-anchor[0]+8)/16)*16;editorPreviewDX=edge-anchor[0]-*px;}}
-    }return id;
+        if(snapRamps){Surface*best=NULL;int distance=96*96;for(int n=0;n<surfaceCount;n++){Surface*w=&surfaces[n];if(w->taskbar)continue;int edge=size[2]>0?w->l:w->rgt,joinY=height-anchor[3]+anchor[1];int nearY=CLAMP(joinY,w->t,w->b);int d=(x-edge)*(x-edge)+(joinY-nearY)*(joinY-nearY);if(d<distance){best=w;distance=d;}}Surface screen={0};if(!wrapScreen&&!bossArenaLocked()){int edge=size[2]>0?worldW:0,d=(x-edge)*(x-edge);if(d<distance){screen.l=screen.rgt=edge;best=&screen;}}if(best){int edge=size[2]>0?best->l:best->rgt;*px=((edge-anchor[0]+8)/16)*16;editorPreviewDX=edge-anchor[0]-*px;}}
+    }
+    int left=*px+editorPreviewDX,top=*py+editorPreviewDY;
+    int visibleX=CLAMP(left,16-size[0],worldW-16),visibleY=CLAMP(top,16-size[1],worldH-16);
+    int dx=visibleX-left,dy=visibleY-top;editorLimitDX=(int)(dx>0?ceil(dx/16.0):floor(dx/16.0))*16;editorLimitDY=(int)(dy>0?ceil(dy/16.0):floor(dy/16.0))*16;*px+=editorLimitDX;*py+=editorLimitDY;return id;
+}
+static void editorKeepPreviewVisible(EntityPlayer*p){
+ if(!editorMode||!DebugMode->debugActive||!(editorCategory<3||editorCategory==6||editorCategory==7))return;int px,py,id=editorStamp(editorCategory==7?4:editorCategory==6?3:editorCategory,editorVariant);if(id<0)return;editorPlacement(id,p->position.x>>16,p->position.y>>16,&px,&py);p->position.x+=fixed(editorLimitDX);p->position.y+=fixed(editorLimitDY);
 }
 static int editorGrabTerrain(int x,int y){if(!editorOwnerAt||!editorOwnerAt(x,y))return 0;if(editorUndoCount==16){memmove(editorUndo,editorUndo+1,15*262144);memmove(editorUndoSlots,editorUndoSlots+1,15*sizeof(int));editorUndoCount--;}editorRedoCount=0;memcpy(editorUndo[editorUndoCount],editorData(),editorBytes);editorUndoSlots[editorUndoCount++]=-1;terrainDragging=editorDragBegin(x,y)!=0;return terrainDragging;}
-static void editorDropTerrain(void){int info[5];if(terrainDragging&&snapRamps&&editorDragInfo(info)&&info[4]){int side=info[4],anchor=side>0?info[2]-1:info[0]+1,joinY=abs(side)==2?info[3]:info[1];Surface*best=NULL;int distance=96*96;for(int n=0;n<surfaceCount;n++){Surface*w=&surfaces[n];if(w->taskbar)continue;int edge=side>0?w->l:w->rgt,nearY=CLAMP(joinY,w->t,w->b),d=(edge-anchor)*(edge-anchor)+(joinY-nearY)*(joinY-nearY);if(d<distance){best=w;distance=d;}}if(best)editorDragSnap(side,side>0?best->l:best->rgt,abs(side)==2?info[1]:info[3]);}terrainDragging=0;editorDragEnd();}
+static void editorDropTerrain(void){int info[5];if(terrainDragging&&snapRamps&&editorDragInfo(info)&&info[4]){int side=info[4],anchor=side>0?info[2]-1:info[0]+1,joinY=abs(side)==2?info[3]:info[1];Surface*best=NULL;int distance=96*96;for(int n=0;n<surfaceCount;n++){Surface*w=&surfaces[n];if(w->taskbar)continue;int edge=side>0?w->l:w->rgt,nearY=CLAMP(joinY,w->t,w->b),d=(edge-anchor)*(edge-anchor)+(joinY-nearY)*(joinY-nearY);if(d<distance){best=w;distance=d;}}Surface screen={0};if(!wrapScreen&&!bossArenaLocked()){int edge=side>0?worldW:0,d=(edge-anchor)*(edge-anchor);if(d<distance){screen.l=screen.rgt=edge;best=&screen;}}if(best)editorDragSnap(side,side>0?best->l:best->rgt,abs(side)==2?info[1]:info[3]);}terrainDragging=0;editorDragEnd();}
 static void editorDeleteAt(int x,int y){
-    if(hostileCPU)for(int oi=0;oi<DESKTOP_OPPONENT_CAPACITY;oi++){if(!opponents[oi].active)continue;EntityPlayer*b=RSDK_GET_ENTITY(opponentSlots[oi],Player);if(abs(x-(b->position.x>>16))<=16&&abs(y-(b->position.y>>16))<=24){bossMiddleDelete((Entity*)b);removeOneOpponent(b);return;}}
-    int best=-1,order=0;for(int s=0;s<ENTITY_COUNT;s++){RECT*r=&itemBounds[s];Entity*e=RSDK_GET_ENTITY_GEN(s);if(itemDrawOrder[s]>order&&(draggableItem(e)||bossPlayerPickable(e))&&x>=r->left&&x<r->right&&y>=r->top&&y<r->bottom&&!cpzChemicalPointHidden(e,x,y)){best=s;order=itemDrawOrder[s];}}
-    if(best>=0){if(dragItemSlot==best){dragItemSlot=-1;releaseGameCapture();}Entity*e=RSDK_GET_ENTITY_GEN(best);bossMiddleDelete(e);desktopLevelObjectDelete(e);destroyEntity(e);return;}
+    int best=itemAtPoint(x,y,1);
+    if(best>=0){if(dragItemSlot==best){dragItemSlot=-1;releaseGameCapture();}Entity*e=RSDK_GET_ENTITY_GEN(best);if(Player&&e->classID==Player->classID&&Desktop_IsOpponent((EntityPlayer*)e)){bossMiddleDelete(e);removeOneOpponent((EntityPlayer*)e);return;}bossMiddleDelete(e);desktopLevelObjectDelete(e);destroyEntity(e);return;}
     if(bossDeleteAt(x,y))return;
     int region[5],owner=editorWaterHit?editorWaterHit(x,y,region):0;if(owner){if(editorUndoCount<16){editorRedoCount=0;memcpy(editorUndo[editorUndoCount],editorData(),editorBytes);editorUndoSlots[editorUndoCount++]=-1;}editorWaterErase(owner);return;}
     editorPlace(5,0,x,y);
@@ -82,7 +91,7 @@ static void editorPlace(int category,int variant,int x,int y){
     if(category==8&&variant>=3&&variant<=5)editorUndoSlots[editorUndoCount-1]=editorProp(9,variant-3,x,y);
     else if(category==8&&editorWaterCreate)editorWaterCreate(CLAMP(x-64,0,3968),CLAMP(y-64,0,896),128,128,variant>=6?variant:variant==2?5:variant?4:3);
     else if(category==5)editorEraseAt(x,y);else if(category<3||category==6||category==7){int id=editorStamp(category==7?4:category==6?3:category,variant);int px,py;int oldCategory=editorCategory;editorCategory=category;id=editorPlacement(id,x,y,&px,&py);editorCategory=oldCategory;
-        if(category==7&&editorWholeSection&&editorSection){int pieces[2048],size=editorSection(id,pieces,1024),anchor=0;for(int n=0;n<size;n++)if(pieces[n*2]==id)anchor=pieces[n*2+1];for(int n=0;n<size;n++){int y=py/16+pieces[n*2+1]-anchor;if(y>=0&&y+8<=64)editorPaint(pieces[n*2],px/16,y);}}
+        if(category==7&&editorWholeSection&&editorSection){int pieces[2048],size=editorSection(id,pieces,1024),anchor=0;for(int n=0;n<size;n++)if(pieces[n*2]==id)anchor=pieces[n*2+1];for(int n=0;n<size;n++){int y=py/16+pieces[n*2+1]-anchor;if(y<64&&y+8>0)editorPaint(pieces[n*2],px/16,y);}}
         else editorPaint(id,px/16,py/16);if(editorAlignLast)editorAlignLast(editorPreviewDX,editorPreviewDY);}
     else editorUndoSlots[editorUndoCount-1]=editorProp(category,category==4?((editorAct<<16)|editorDecorationChoices[variant%editorDecorationChoiceCount]):variant,x,y);
 }
@@ -113,9 +122,9 @@ static int editorFilePath(int load,const char*file){
         if(Bridge&&e->classID==Bridge->classID)props[count++]=(EditorPropRecord){3,((EntityBridge*)e)->length/4-1,e->position.x>>16,e->position.y>>16};
         else if(ChemicalPool&&e->classID==ChemicalPool->classID&&desktopChemicalOwned((EntityChemicalPool*)e))props[count++]=(EditorPropRecord){9,((EntityChemicalPool*)e)->type==CHEMICALPOOL_BLUE?2:((EntityChemicalPool*)e)->type==CHEMICALPOOL_GREEN,e->position.x>>16,e->position.y>>16};
         else if(Decoration&&e->classID==Decoration->classID)props[count++]=(EditorPropRecord){4,editorDecorationVariant((EntityDecoration*)e),e->position.x>>16,e->position.y>>16};}
-        char temporary[MAX_PATH];if(snprintf(temporary,sizeof(temporary),"%s.tmp",file)>=sizeof(temporary))return 0;FILE*f=fopen(temporary,"wb");if(!f)return 0;int ok=fwrite("DMBLD002",1,8,f)==8&&fwrite(&editorBytes,4,1,f)==1&&fwrite(editorData(),1,editorBytes,f)==editorBytes&&fwrite(&count,4,1,f)==1&&fwrite(props,sizeof(props[0]),count,f)==count;
+        char temporary[MAX_PATH];if(snprintf(temporary,sizeof(temporary),"%s.tmp",file)>=sizeof(temporary))return 0;FILE*f=fopen(temporary,"wb");if(!f)return 0;int(*offscreen)(void)=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_EditorHasOffscreenTiles");int ok=fwrite(offscreen&&offscreen()?"DMBLD003":"DMBLD002",1,8,f)==8&&fwrite(&editorBytes,4,1,f)==1&&fwrite(editorData(),1,editorBytes,f)==editorBytes&&fwrite(&count,4,1,f)==1&&fwrite(props,sizeof(props[0]),count,f)==count;
         if(fclose(f))ok=0;if(ok)ok=MoveFileExA(temporary,file,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=0;return ok;}
-    else{FILE*f=fopen(file,"rb");if(!f)return 0;char magic[8];uint8 data[262144];memset(data,0,sizeof(data));int size=0,ok=fread(magic,1,8,f)==8;if(ok&&!memcmp(magic,"DMGHZ001",8))size=65536;else if(ok&&!memcmp(magic,"DMBLD002",8))ok=fread(&size,4,1,f)==1&&(size==editorBytes||size==editorLegacyBytes||size==editorPreviousBytes||size==editorOlderBytes);else ok=0;if(ok)ok=size>0&&size<=editorBytes&&fread(data,1,size,f)==size&&fread(&count,4,1,f)==1&&count>=0&&count<=ENTITY_COUNT;
+    else{FILE*f=fopen(file,"rb");if(!f)return 0;char magic[8];uint8 data[262144];memset(data,0,sizeof(data));int size=0,ok=fread(magic,1,8,f)==8;if(ok&&!memcmp(magic,"DMGHZ001",8))size=65536;else if(ok&&(!memcmp(magic,"DMBLD002",8)||!memcmp(magic,"DMBLD003",8)))ok=fread(&size,4,1,f)==1&&(size==editorBytes||size==editorLegacyBytes||size==editorPreviousBytes||size==editorOlderBytes);else ok=0;if(ok)ok=size>0&&size<=editorBytes&&fread(data,1,size,f)==size&&fread(&count,4,1,f)==1&&count>=0&&count<=ENTITY_COUNT;
         if(ok)ok=fread(props,sizeof(props[0]),count,f)==count;fclose(f);if(!ok)return 0;
         editorClearAll();memcpy(editorData(),data,editorBytes);editorRefresh();for(int n=0;n<count;n++)if((props[n].category==9&&props[n].variant>=0&&props[n].variant<3)||(props[n].category==3&&props[n].variant>=0&&props[n].variant<4)||(props[n].category==4&&props[n].variant>=0&&(props[n].variant>>16)<32&&(props[n].variant&65535)<editorDecorationCatalog(props[n].variant>>16)->count))editorProp(props[n].category,props[n].variant,props[n].x,props[n].y);}
     return 1;
@@ -174,10 +183,10 @@ void Desktop_EditorDraw(void){
     memcpy(editorOverlayLabel,label,sizeof(label));editorOverlayLabelX=labelX;editorOverlayLabelY=labelY;
 }
 static void editorInit(void){
-    HMODULE module=GetModuleHandle(NULL);editorHasWater=(void*)GetProcAddress(module,"Desktop_EditorHasWater");editorWaterCreate=(void*)GetProcAddress(module,"Desktop_EditorWaterCreate");editorWaterHit=(void*)GetProcAddress(module,"Desktop_EditorWaterHit");editorWaterEdit=(void*)GetProcAddress(module,"Desktop_EditorWaterEdit");editorWaterErase=(void*)GetProcAddress(module,"Desktop_EditorWaterErase");editorAnimate=(void*)GetProcAddress(module,"Desktop_EditorAnimate");editorGeometryRevision=(void*)GetProcAddress(module,"Desktop_EditorGeometryRevision");editorRevision=(void*)GetProcAddress(module,"Desktop_EditorRevision");editorWorld=(void*)GetProcAddress(module,"Desktop_EditorWorld");editorWindows=(void*)GetProcAddress(module,"Desktop_EditorWindows");editorAlignLast=(void*)GetProcAddress(module,"Desktop_EditorAlignLast");int(*legacySize)(void)=(void*)GetProcAddress(module,"Desktop_EditorLegacyDataSize");editorLegacyBytes=legacySize?legacySize():0;
+    HMODULE module=GetModuleHandle(NULL);editorHasWater=(void*)GetProcAddress(module,"Desktop_EditorHasWater");editorWaterCreate=(void*)GetProcAddress(module,"Desktop_EditorWaterCreate");editorWaterHit=(void*)GetProcAddress(module,"Desktop_EditorWaterHit");editorWaterEdit=(void*)GetProcAddress(module,"Desktop_EditorWaterEdit");editorWaterErase=(void*)GetProcAddress(module,"Desktop_EditorWaterErase");editorAnimate=(void*)GetProcAddress(module,"Desktop_EditorAnimate");editorGeometryRevision=(void*)GetProcAddress(module,"Desktop_EditorGeometryRevision");editorRevision=(void*)GetProcAddress(module,"Desktop_EditorRevision");editorWorld=(void*)GetProcAddress(module,"Desktop_EditorWorld");editorScreenWalls=(void*)GetProcAddress(module,"Desktop_EditorScreenWalls");editorWindows=(void*)GetProcAddress(module,"Desktop_EditorWindows");editorAlignLast=(void*)GetProcAddress(module,"Desktop_EditorAlignLast");int(*legacySize)(void)=(void*)GetProcAddress(module,"Desktop_EditorLegacyDataSize");editorLegacyBytes=legacySize?legacySize():0;
 #define EDITOR_API(var,name,type) var=(type)GetProcAddress(module,"Desktop_Editor" name)
     EDITOR_API(editorActCount,"ActCount",int(*)(void));EDITOR_API(editorSelectAct,"SelectAct",int(*)(int));EDITOR_API(editorActName,"ActName",const char*(*)(int));EDITOR_API(editorActZone,"ActZone",const char*(*)(int));
-    EDITOR_API(editorLoops,"Loops",int(*)(int*,int));EDITOR_API(editorSection,"Section",int(*)(int,int*,int));EDITOR_API(editorFeatures,"Features",int(*)(int*,int));EDITOR_API(editorForegroundPixel,"ForegroundPixel",int(*)(int,int));int(*olderSize)(void)=(void*)GetProcAddress(module,"Desktop_EditorOlderDataSize");editorOlderBytes=olderSize?olderSize():0;
+    EDITOR_API(editorLoops,"Loops",int(*)(int*,int));EDITOR_API(editorSection,"Section",int(*)(int,int*,int));EDITOR_API(editorFeatures,"Features",int(*)(int*,int));EDITOR_API(editorForegroundPixel,"ForegroundPixel",int(*)(int,int));EDITOR_API(editorSilhouettePixel,"SilhouettePixel",int(*)(int,int));EDITOR_API(editorSilhouetteBounds,"SilhouetteBounds",int(*)(int,int,int,int));int(*olderSize)(void)=(void*)GetProcAddress(module,"Desktop_EditorOlderDataSize");editorOlderBytes=olderSize?olderSize():0;
     EDITOR_API(editorDragInfo,"DragInfo",int(*)(int*));EDITOR_API(editorDragSnap,"DragSnap",void(*)(int,int,int));
     EDITOR_API(editorOwnerAt,"OwnerAt",int(*)(int,int));EDITOR_API(editorDragBegin,"DragBegin",int(*)(int,int));EDITOR_API(editorDragMove,"DragMove",void(*)(int,int));EDITOR_API(editorDragEnd,"DragEnd",void(*)(void));
     EDITOR_API(editorAnchor,"Anchor",int(*)(int,int*));

@@ -1,20 +1,21 @@
 // Categories select from the master Debug catalogue. Random spawning keeps
 // that entire catalogue and its independent type selections.
-static const char*debugCategoryNames[]={"Normal","Items","Enemies","Level objects","Chemical Plant","Green Hill"};
+static const char*debugCategoryNames[]={"Normal","Items","Enemies","Level objects","Chemical Plant","Green Hill","Studiopolis"};
 static int debugCategory,debugCategoryHeader,debugHintSeen,debugHintStart,debugLastActive;
 static InputState debugCategoryKey;
 static int debugEnemyEntry(int index){int cls=DebugMode->classIDs[index];
 #define BADNIK(name) if(name&&cls==name->classID)return 1;
  BADNIK(Motobug) BADNIK(BuzzBomber) BADNIK(Crabmeat) BADNIK(Newtron) BADNIK(Splats) BADNIK(Chopper) BADNIK(Batbrain) BADNIK(Rhinobot)
- BADNIK(Grabber) BADNIK(Spiny) BADNIK(Canista) BADNIK(MicDrop) BADNIK(Blaster) BADNIK(Technosqueek) BADNIK(Woodrow) BADNIK(Dango) BADNIK(Kabasira) BADNIK(Blastoid) BADNIK(Vultron) BADNIK(Octus) BADNIK(Fireworm) BADNIK(MatryoshkaBom) BADNIK(FlasherMKII) BADNIK(CaterkillerJr)
+ BADNIK(Grabber) BADNIK(Spiny) BADNIK(Canista) BADNIK(MicDrop) BADNIK(Blaster) BADNIK(Technosqueek) BADNIK(Woodrow) BADNIK(Dango) BADNIK(Kabasira) BADNIK(Blastoid) BADNIK(Vultron) BADNIK(Octus) BADNIK(Fireworm) BADNIK(MatryoshkaBom) BADNIK(FlasherMKII) BADNIK(CaterkillerJr) BADNIK(Shutterbug) BADNIK(Tubinaut)
 #undef BADNIK
  return 0;
 }
 static int debugCollectibleEntry(int index){int cls=DebugMode->classIDs[index];return Ring&&cls==Ring->classID||ItemBox&&cls==ItemBox->classID||StarPost&&cls==StarPost->classID||SpecialRing&&cls==SpecialRing->classID||SignPost&&cls==SignPost->classID;}
 static int debugItemZone(int);
+static int spz2DebugEntry(int);
 static int debugCategoryAccept(int index,int category){
  if(index<0||index>=DebugMode->itemCount)return 0;int cls=DebugMode->classIDs[index],cpz=cpzDebugEntry(index);
- switch(category){case 0:return 1;case 1:return debugCollectibleEntry(index);case 2:return debugEnemyEntry(index);case 3:return cls!=Player->classID&&!debugEnemyEntry(index)&&!debugCollectibleEntry(index);case 4:return cpz||Grabber&&cls==Grabber->classID||Spiny&&cls==Spiny->classID||SpeedBooster&&cls==SpeedBooster->classID;case 5:return ghzDebugEntry(index)||debugEnemyEntry(index)&&debugItemZone(index)==0;default:return 0;}
+ switch(category){case 0:return 1;case 1:return debugCollectibleEntry(index);case 2:return debugEnemyEntry(index);case 3:return cls!=Player->classID&&!debugEnemyEntry(index)&&!debugCollectibleEntry(index);case 4:return debugItemZone(index)==1||cpz||Grabber&&cls==Grabber->classID||Spiny&&cls==Spiny->classID||SpeedBooster&&cls==SpeedBooster->classID;case 5:return debugItemZone(index)==0||ghzDebugEntry(index)||debugEnemyEntry(index)&&debugItemZone(index)==0;case 6:return debugItemZone(index)==2||spz2DebugEntry(index);default:return 0;}
 }
 static int debugCategoryCount(int category){int count=0;for(int n=0;n<DebugMode->itemCount;n++)count+=debugCategoryAccept(n,category);return count;}
 // Order a view of the catalogue; stable master IDs keep random selections intact.
@@ -25,7 +26,7 @@ static int debugItemZone(int index){
 static const char*debugSortName(int index){const char*name=itemName(index),*split=strstr(name," - ");return split?split+3:name;}
 static int debugSortedMaster[DEBUGMODE_OBJECT_COUNT],debugSortedCount=-1;
 static int debugItemGroup(int index){return debugEnemyEntry(index)?1:debugCategoryAccept(index,3)?2:0;}
-static int debugItemBefore(int left,int right){int lg=debugItemGroup(left),rg=debugItemGroup(right);if(lg!=rg)return lg<rg;int l=debugItemZone(left),r=debugItemZone(right);if(l!=r)return l<r;if(l<0)return left<right;int order=lstrcmpiA(debugSortName(left),debugSortName(right));return order?order<0:left<right;}
+static int debugItemBefore(int left,int right){int lg=debugItemGroup(left),rg=debugItemGroup(right);if(lg!=rg)return lg<rg;int l=debugItemZone(left),r=debugItemZone(right);if(l!=r)return l<r;if(l<0)return left<right;int lp=Platform&&DebugMode->classIDs[left]==Platform->classID,rp=Platform&&DebugMode->classIDs[right]==Platform->classID;if(lp!=rp)return lp<rp;if(lp&&rp){int art=platformArtworkOrder(left)-platformArtworkOrder(right);if(art)return art<0;}int order=lstrcmpiA(debugSortName(left),debugSortName(right));return order?order<0:left<right;}
 static void debugBuildOrder(void){if(debugSortedCount==DebugMode->itemCount)return;debugSortedCount=DebugMode->itemCount;for(int n=0;n<debugSortedCount;n++){int at=n;while(at>0&&debugItemBefore(n,debugSortedMaster[at-1])){debugSortedMaster[at]=debugSortedMaster[at-1];at--;}debugSortedMaster[at]=n;}}
 static int debugMasterIndex(int position){debugBuildOrder();return debugSortedMaster[position];}
 static int debugCategoryView(int*out){debugBuildOrder();int count=0;for(int n=0;n<debugSortedCount;n++)if(debugCategoryAccept(debugSortedMaster[n],debugCategory))out[count++]=debugSortedMaster[n];return count;}
@@ -35,7 +36,7 @@ static void debugVariantStep(int direction){debugRotationItem=-1;debugRotationTu
 static void debugObserve(void){
  int active=DebugMode->debugActive&&!editorMode;if(active&&!debugLastActive){debugRotationItem=-1;debugRotationTurns=0;debugCategory=0;debugCategoryHeader=0;debugHintSeen=1;debugHintStart=frames;if(!debugCategoryAccept(DebugMode->itemID,0))debugSelectFirst();}debugLastActive=active;
 }
-static void debugCycleCategory(void){for(int n=0;n<5;n++){debugCategory=(debugCategory+1)%6;if(debugCategoryCount(debugCategory))break;}debugCategoryHeader=debugCategory!=0;debugHintSeen=1;debugHintStart=frames;debugSelectFirst();}
+static void debugCycleCategory(void){for(int n=0;n<sizeof(debugCategoryNames)/sizeof(debugCategoryNames[0]);n++){debugCategory=(debugCategory+1)%(sizeof(debugCategoryNames)/sizeof(debugCategoryNames[0]));if(debugCategoryCount(debugCategory))break;}debugCategoryHeader=debugCategory!=0;debugHintSeen=1;debugHintStart=frames;debugSelectFirst();}
 int Desktop_DebugInput(void){
  debugObserve();RSDKControllerState*c=&ControllerInfo[CONT_P1];if(c->keyX.press){debugLastActive=0;debugCategoryHeader=0;return 0;}
  if(debugRotateKey.press)debugRotateSelection();

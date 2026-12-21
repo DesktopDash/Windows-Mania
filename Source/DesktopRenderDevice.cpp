@@ -20,6 +20,20 @@ extern "C" __declspec(dllexport) int Desktop_BeginSpritePalette(const void*value
     for(int b=0;b<PALETTE_BANK_COUNT;b++)memcpy(fullPalette[b],desktopSheetPalettes[sheet],256*sizeof(uint16));
     return true;
 }
+extern "C" void Desktop_ApplyNativePlatformPalette(const char*,int);
+extern "C" __declspec(dllexport) int Desktop_BeginNativePlatformPalette(const void*value,const char*folder,int tick){
+ const Animator*anim=(const Animator*)value;if(!anim||!anim->frames||anim->frameID<0||anim->frameID>=anim->frameCount)return 0;memcpy(desktopSavedPalette,fullPalette,sizeof(desktopSavedPalette));Desktop_ApplyNativePlatformPalette(folder,tick);return 1;
+}
+extern "C" void Desktop_ApplyStudiopolisPalette(int);
+extern "C" __declspec(dllexport) int Desktop_BeginStudiopolisPalette(const void*value,int tick){
+ const Animator*anim=(const Animator*)value;if(!anim||!anim->frames||anim->frameID<0||anim->frameID>=anim->frameCount)return 0;
+ if(!Desktop_BeginSpritePalette(value))return 0;Desktop_ApplyStudiopolisPalette(tick);return 1;
+}
+extern "C" void Desktop_ApplyStudiopolis2Palette(int);
+extern "C" __declspec(dllexport) int Desktop_BeginStudiopolis2Palette(const void*value,int tick){
+ const Animator*anim=(const Animator*)value;if(!anim||!anim->frames||anim->frameID<0||anim->frameID>=anim->frameCount)return 0;if(!Desktop_BeginSpritePalette(value))return 0;Desktop_ApplyStudiopolis2Palette(tick);return 1;
+}
+
 // Monitors use the retail global palette, including the cycling icon border.
 // GIF palettes contain authoring colors for those shared global indices.
 extern "C" __declspec(dllexport) int Desktop_BeginMonitorPalette(const void*value,int tick){
@@ -222,3 +236,19 @@ extern "C" __declspec(dllexport) int Desktop_TestOpaqueComposite(){
 }
 
 extern "C" __declspec(dllexport) void Desktop_TestDrawScope(int begin){if(!getenv("DESKTOP_MANIA_TEST"))return;static ScreenInfo*previous;if(begin){previous=currentScreen;currentScreen=&screens[0];}else if(previous){currentScreen=previous;previous=nullptr;}}
+
+// Compare every used kernel index to the original stage config and global banks.
+extern "C" __declspec(dllexport) int Desktop_TestPopcornPalette34(const void*value){
+ const Animator*a=(const Animator*)value;if(!a||!a->frames||a->frameID<0||a->frameID>=a->frameCount)return 0;auto&frame=a->frames[a->frameID];int sheet=frame.sheetID;if(sheet>=SURFACE_COUNT)return 0;
+ uint16 expected[256];memcpy(expected,desktopSheetPalettes[sheet],512);bool loaded=false;FileInfo f;InitFileInfo(&f);if(LoadFile(&f,"Data/Stages/SPZ1/StageConfig.bin",FMODE_RB)){if(ReadInt32(&f,false)==RSDK_SIGNATURE_CFG){ReadInt8(&f);int count=ReadInt8(&f);char name[256];for(int i=0;i<count;i++)ReadString(&f,name);for(int b=0;b<8;b++){uint16 rows=ReadInt16(&f);for(int row=0;row<16;row++)if(rows&(1<<row))for(int c=0;c<16;c++){int r=ReadInt8(&f),g=ReadInt8(&f),blue=ReadInt8(&f);if(!b)expected[row*16+c]=RGB888_TO_RGB565(r,g,blue);} }loaded=true;}CloseFile(&f);}if(!loaded)return 0;
+ for(int row=0;row<8;row++)if(activeGlobalRows[0]&(1<<row))memcpy(expected+row*16,globalPalette[0]+row*16,32);
+ uint16 before[PALETTE_BANK_COUNT][256];memcpy(before,fullPalette,sizeof(before));if(!Desktop_BeginStudiopolisPalette(value,0))return 0;int good=1,used=0,different=0;bool seen[256]={};auto&surface=gfxSurface[sheet];for(int y=0;y<frame.height;y++)for(int x=0;x<frame.width;x++){int n=surface.pixels[(frame.sprY+y)*surface.width+frame.sprX+x];if(!n||seen[n])continue;seen[n]=true;used++;different+=desktopSheetPalettes[sheet][n]!=expected[n];for(int bank=0;bank<PALETTE_BANK_COUNT;bank++)good&=fullPalette[bank][n]==expected[n];}Desktop_EndSpritePalette();good&=!memcmp(before,fullPalette,sizeof(before));PrintLog(PRINT_NORMAL,"POPCORN34 frame=%d usedColors=%d correctedGIFColors=%d nativePalette=%d restore=%d",a->frameID,used,different,good,!memcmp(before,fullPalette,sizeof(before)));return good&&used>0;
+}
+
+extern "C" __declspec(dllexport) int Desktop_SpriteSourceOpaque(const void*value,int x,int y){const SpriteFrame*f=(const SpriteFrame*)value;if(!f||x<0||y<0||x>=f->width||y>=f->height)return 0;
+#if SURFACE_COUNT < 256
+ if(f->sheetID>=SURFACE_COUNT)return 0;
+#endif
+auto&s=gfxSurface[f->sheetID];int sx=f->sprX+x,sy=f->sprY+y;if(!s.pixels||sx<0||sy<0||sx>=s.width||sy>=s.height)return 0;return s.pixels[sx+sy*s.width]!=0;}
+
+extern "C" __declspec(dllexport) int Desktop_TestPickSheet(int begin){char flag[8];if(!GetEnvironmentVariableA("DESKTOP_MANIA_TEST",flag,sizeof(flag)))return -1;static auto saved=gfxSurface[SURFACE_COUNT-1];static uint8 pixels[32*16];if(begin){for(int y=0;y<16;y++)for(int x=0;x<32;x++)pixels[x+y*32]=(x<3||x>=16)?1:0;gfxSurface[SURFACE_COUNT-1].pixels=pixels;gfxSurface[SURFACE_COUNT-1].width=32;gfxSurface[SURFACE_COUNT-1].height=16;}else gfxSurface[SURFACE_COUNT-1]=saved;return SURFACE_COUNT-1;}

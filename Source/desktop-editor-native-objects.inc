@@ -1,3 +1,4 @@
+extern "C" void Desktop_MarkEntityGeneration(int);
 // Read authored object parameters from the user's retail scenes. No encoded
 // replacement layouts or default approximations are needed for object variants.
 struct EditorNativeVar{std::array<uint32,4>hash;int type;std::vector<uint8>bytes;};
@@ -42,12 +43,19 @@ static bool editorNativeSame(const EditorNativeObject&a,const EditorNativeObject
 }
 static const std::vector<int>&editorNativeChoices(const char*name){
  struct Cached{std::string name;std::vector<int>choices;};static std::vector<Cached>cache;
- bool ghz=!strncmp(name,"GHZ:",4)||!strcmp(name,"ZipLine");const char*kind=!strncmp(name,"GHZ:",4)?name+4:name;loadEditorNativeObjects(ghz?0:2);loadEditorNativeObjects(ghz?1:3);for(auto&item:cache)if(item.name==name)return item.choices;std::vector<int>choices;
- for(int n=0;n<(int)editorNativeObjects.size();n++)if(editorNativeObjects[n].act>=(ghz?0:2)&&editorNativeObjects[n].act<=(ghz?1:3)&&editorNativeObjects[n].name==kind){
+ bool ghz=!strncmp(name,"GHZ:",4)||!strcmp(name,"ZipLine"),spz=!strncmp(name,"SPZ1:",5)||!strncmp(name,"SPZ2:",5);int first=spz?(!strncmp(name,"SPZ2:",5)?5:4):ghz?0:2,last=first==5?5:spz?4:ghz?1:3;bool path=!strcmp(name,"SPZ1:PathPlatform");const char*colon=strchr(name,':'),*kind=path?"PlatformControl":colon?colon+1:name;for(int act=first;act<=last;act++)loadEditorNativeObjects(act);for(auto&item:cache)if(item.name==name)return item.choices;std::vector<int>choices;
+ for(int n=0;n<(int)editorNativeObjects.size();n++)if(editorNativeObjects[n].act>=first&&editorNativeObjects[n].act<=last&&editorNativeObjects[n].name==kind){
+  if(spz&&kind==std::string("Platform")){int type=editorNativeInt(editorNativeObjects[n],"type");if(type==5||type==11||editorNativeInt(editorNativeObjects[n],"collision")==2||editorNativeInt(editorNativeObjects[n],"childCount")>0&&first!=5)continue;}
+  if(!strcmp(name,"SPZ2:PathInverter")&&editorNativeInt(editorNativeObjects[n],"type")!=0)continue;
+  if(!strcmp(name,"SPZ2:PimPom")&&(editorNativeInt(editorNativeObjects[n],"moveType")==4||editorNativeInt(editorNativeObjects[n],"numChildren")>0))continue;
   if(!strcmp(name,"ChemicalBall")){auto peers=editorChemicalPeers(editorNativeObjects[n]);if(peers.empty()||peers.front()!=n)continue;}
   if(!strcmp(name,"TippingPlatform")){bool linked=false;for(auto&v:editorNativeObjects[n].vars)if(editorHash(v.hash.data(),"bossID")){int id=0;memcpy(&id,v.bytes.data(),std::min(size_t(4),v.bytes.size()));linked=id==1||id==2;}if(linked)continue;}
-  bool duplicate=false;for(int i:choices)if(editorNativeSame(editorNativeObjects[n],editorNativeObjects[i])){duplicate=true;break;}if(!duplicate)choices.push_back(n);
- }cache.push_back({name,std::move(choices)});return cache.back().choices;
+  bool duplicate=false;for(int i:choices)if(!path&&editorNativeSame(editorNativeObjects[n],editorNativeObjects[i])){duplicate=true;break;}if(!duplicate)choices.push_back(n);
+ }
+ // Artwork first, then behavior. Mirrored/direction variants remain beside
+ // their matching appearance rather than following scene traversal order.
+ std::stable_sort(choices.begin(),choices.end(),[&](int a,int b){auto&l=editorNativeObjects[a];auto&r=editorNativeObjects[b];for(auto*field:{"aniID","frameID","type","color","silhouette","moveType","speed","height","length","direction","angle"}){int x=editorNativeInt(l,field),y=editorNativeInt(r,field);if(x!=y)return x<y;}return false;});
+ cache.push_back({name,std::move(choices)});return cache.back().choices;
 }
 extern "C" __declspec(dllexport) int Desktop_EditorNativeObjectCount(const char*name){return name?editorNativeChoices(name).size():0;}
 extern "C" __declspec(dllexport) int Desktop_EditorNativeObjectInfo(const char*name,int variant,int*out){
@@ -63,7 +71,7 @@ static int createEditorNativeSource(const EditorNativeObject&source,int classID,
  if(!cls.name||source.name!=cls.name||cls.entityClassSize>(int)sizeof(EntityBase))return -1;
  EditableVarInfo*savedVars=editableVarList;int savedCount=editableVarCount;std::vector<EditableVarInfo>vars(EDITABLEVAR_COUNT);editableVarList=vars.data();editableVarCount=0;
  SetEditableVar(VAR_UINT8,"filter",classID,offsetof(Entity,filter));if(cls.serialize)cls.serialize();int count=editableVarCount;editableVarList=savedVars;editableVarCount=savedCount;
- Entity*entity=&objectEntityList[slot];memset(entity,0,cls.entityClassSize);entity->position={x,y};entity->interaction=true;entity->classID=classID;
+ Desktop_MarkEntityGeneration(slot);Entity*entity=&objectEntityList[slot];memset(entity,0,cls.entityClassSize);entity->position={x,y};entity->interaction=true;entity->classID=classID;
  for(auto&value:source.vars)if(value.type!=8)for(int n=0;n<count;n++)if(!memcmp(value.hash.data(),vars[n].hash,16)){
   int offset=vars[n].offset;if(offset>=(int)sizeof(Entity)&&offset+(int)value.bytes.size()<=cls.entityClassSize||offset==(int)offsetof(Entity,direction)||offset==(int)offsetof(Entity,angle)||offset==(int)offsetof(Entity,filter))memcpy((uint8*)entity+offset,value.bytes.data(),value.bytes.size());break;
  }

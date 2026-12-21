@@ -23,7 +23,7 @@ static void opponentRecount(void){hostileCPU=0;for(int n=0;n<DESKTOP_OPPONENT_CA
 
 int Desktop_IsOpponent(EntityPlayer*p){return opponentIndexFor(p)>=0;}
 int Desktop_IsInactive(EntityPlayer*p){int s=RSDK.GetEntitySlot(p),n=opponentIndexFor(p);return (s>=0&&s<DESKTOP_PARTY_COUNT&&coopActive&&coopDead[s])||(n>=0&&(opponents[n].dying||opponents[n].waitingRespawn))||(p->sidekick&&buddyDying);}
-int Desktop_IsControlled(EntityPlayer*p){if(nativeBossMode())return nativeBossControlled(p);int n=opponentIndexFor(p);return n>=0?opponents[n].manual:buddyCharacter&&buddyManual&&p==RSDK_GET_ENTITY(SLOT_PLAYER2,Player);}
+int Desktop_IsControlled(EntityPlayer*p){if(autoOwned(p))return autoManual(p);if(nativeBossMode())return nativeBossControlled(p);int n=opponentIndexFor(p);return n>=0?opponents[n].manual:buddyCharacter&&buddyManual&&p==RSDK_GET_ENTITY(SLOT_PLAYER2,Player);}
 static int combatAlive(EntityPlayer*p){int n=opponentIndexFor(p),s=RSDK.GetEntitySlot(p);return !(s>=0&&s<DESKTOP_PARTY_COUNT&&coopDead[s])&&p->classID==Player->classID&&p->interaction&&!p->deathType&&p->state!=Player_State_Death&&p->state!=Player_State_Drown&&p->state!=Player_State_HoldRespawn&&(n<0||(!opponents[n].dying&&!opponents[n].waitingRespawn))&&!(p->sidekick&&buddyDying);}
 static EntityPlayer*nearestRival(EntityPlayer*b){EntityPlayer*best=player();int distance=INT_MAX;for(int s=0;s<DESKTOP_ACTOR_COUNT;s++){EntityPlayer*p=RSDK_GET_ENTITY(s,Player);if(p==b||!combatAlive(p)||opponentFriendly(p,b))continue;int d=abs(Desktop_WrapDistance(p->position.x-b->position.x))+abs(p->position.y-b->position.y);if(d<distance){best=p;distance=d;}}return best;}
 static int combatHurt(EntityPlayer*victim,EntityPlayer*source){Entity*save=SceneInfo->entity;uint16 slot=SceneInfo->entitySlot;SceneInfo->entity=(Entity*)victim;SceneInfo->entitySlot=RSDK.GetEntitySlot(victim);int hit=Player_Hurt(victim,source);SceneInfo->entity=save;SceneInfo->entitySlot=slot;return hit;}
@@ -64,7 +64,8 @@ static void removeCurrentOpponent(void){
 static void removeOpponent(void){if(rivalWaiting)rivalRespawnRequested=1;int saved=opponentIndex;for(int n=0;n<DESKTOP_OPPONENT_CAPACITY;n++){opponentIndex=n;if(opponent.active)removeCurrentOpponent();}opponentIndex=saved;}
 static void removeOneOpponent(EntityPlayer*p){if(rivalWaiting)rivalRespawnRequested=1;int n=opponentIndexFor(p);if(n<0)return;int saved=opponentIndex;opponentIndex=n;removeCurrentOpponent();opponentIndex=saved;}
 static void spawnOpponent(int kind,int x,int y){
-    kind=CLAMP(kind,0,5);int savedOpponent=opponentIndex,chosen=-1;for(int n=0;n<DESKTOP_OPPONENT_CAPACITY;n++)if((spawningBossOpponent?n==DESKTOP_REGULAR_OPPONENTS:n<DESKTOP_REGULAR_OPPONENTS)&&!opponents[n].active&&(opponentSlots[n]!=SLOT_PLAYER2||!buddyCharacter)){chosen=n;break;}if(chosen<0){logLine("OPPONENT player slots full; existing opponents retained");return;}opponentIndex=chosen;memset(&opponent,0,sizeof(opponent));opponent.active=1;opponent.controllerDevice=-1;int character=opponentCharacters[kind],palette=opponentPalette(character);const uint32*normalColors=opponentColors(character);uint32 colors[PLAYER_PRIMARY_COLOR_COUNT];for(int c=0;c<PLAYER_PRIMARY_COLOR_COUNT;c++)colors[c]=RSDK.GetPaletteEntry(0,palette+c);
+    if(autoActive()&&spawningBossOpponent)autoSet(0);
+    kind=CLAMP(kind,0,5);int savedOpponent=opponentIndex,chosen=-1;for(int n=0;n<DESKTOP_OPPONENT_CAPACITY;n++)if((spawningBossOpponent?n==DESKTOP_REGULAR_OPPONENTS:autoActive()?opponentSlots[n]>=autoCount:n<DESKTOP_REGULAR_OPPONENTS)&&!opponents[n].active&&(opponentSlots[n]!=SLOT_PLAYER2||!buddyCharacter)){chosen=n;break;}if(chosen<0){logLine("OPPONENT player slots full; existing opponents retained");return;}opponentIndex=chosen;if(opponentSlots[chosen]>=1&&opponentSlots[chosen]<=4)playerKeyboardJoinReady[opponentSlots[chosen]-1]=0;memset(&opponent,0,sizeof(opponent));opponent.active=1;opponent.controllerDevice=-1;int character=opponentCharacters[kind],palette=opponentPalette(character);const uint32*normalColors=opponentColors(character);uint32 colors[PLAYER_PRIMARY_COLOR_COUNT];for(int c=0;c<PLAYER_PRIMARY_COLOR_COUNT;c++)colors[c]=RSDK.GetPaletteEntry(0,palette+c);
     Entity*spawnContext=SceneInfo->entity;uint16 spawnSlot=SceneInfo->entitySlot;SceneInfo->entitySlot=opponentSlots[opponentIndex];
     Player->playerCount=DESKTOP_ACTOR_COUNT;RSDK.ResetEntitySlot(opponentSlots[opponentIndex],Player->classID,NULL);
     EntityPlayer*b=opponentPlayer();SceneInfo->entity=(Entity*)b;b->playerID=opponentSlots[opponentIndex];b->sidekick=false;Player_ChangeCharacter(b,character);
@@ -379,7 +380,7 @@ static void opponentInstaStart(EntityPlayer*b){
 }
 static void duelAgainst(EntityPlayer*a){
     if(!hostileCPU||opponent.dying||dragging||respawnTimer||gameOver||DebugMode->debugActive)return;
-    EntityPlayer*b=opponentPlayer();if(a==b||!combatAlive(a)||!combatAlive(b)||opponentFriendly(a,b))return;
+    EntityPlayer*b=opponentPlayer();if(a==b||Desktop_SPZScriptOwns(a)||Desktop_SPZScriptOwns(b)||!combatAlive(a)||!combatAlive(b)||opponentFriendly(a,b))return;
     int dx=Desktop_WrapDistance(b->position.x-a->position.x),oldX=b->position.x;b->position.x=a->position.x+dx;
     if(b->onGround){opponent.instaTried=0;opponent.instaTicks=0;}
     if(!opponentManual&&b->characterID==ID_SONIC&&b->superState==SUPERSTATE_NONE&&b->state==Player_State_Air&&ballForm(b)){
@@ -444,8 +445,8 @@ static void buddyOpponentContactCurrent(EntityPlayer*a){
     b->position.x=oldX;
 }
 static void buddyOpponentContact(EntityPlayer*a){int saved=opponentIndex;for(int n=0;n<DESKTOP_OPPONENT_CAPACITY;n++){opponentIndex=n;if(opponent.active)buddyOpponentContactCurrent(a);}opponentIndex=saved;}
-static void duelAllContact(void){if(multiplayerCoopArena)return;static int last=-1;if(last==frames)return;last=frames;int saved=opponentIndex;for(int n=0;n<DESKTOP_OPPONENT_CAPACITY;n++){opponentIndex=n;if(!opponent.active)continue;duelAgainst(player());if(buddyCharacter&&buddyManual)duelAgainst(RSDK_GET_ENTITY(SLOT_PLAYER2,Player));for(int j=0;j<n;j++)if(opponents[j].active)duelAgainst(RSDK_GET_ENTITY(opponentSlots[j],Player));}opponentIndex=saved;}
-int Desktop_OpponentLateCurrent(EntityPlayer*b){if(!Desktop_IsOpponent(b)){if(b==player()&&b->deathType){beginDeath();return 1;}if(b->sidekick&&buddyManual&&b->deathType)return 1;if(!buddyManual)buddyOpponentContact(b);return 0;}if(opponent.dying)return 1;if(b->deathType){opponentBefore(b);return 1;}return 0;}
+static void duelAllContact(void){if(multiplayerCoopArena)return;static int last=-1;if(last==frames)return;last=frames;int saved=opponentIndex;for(int n=0;n<DESKTOP_OPPONENT_CAPACITY;n++){opponentIndex=n;if(!opponent.active)continue;duelAgainst(player());if(autoActive())for(int a=1;a<autoCount;a++)duelAgainst(RSDK_GET_ENTITY(a,Player));if(buddyCharacter&&buddyManual)duelAgainst(RSDK_GET_ENTITY(SLOT_PLAYER2,Player));for(int j=0;j<n;j++)if(opponents[j].active)duelAgainst(RSDK_GET_ENTITY(opponentSlots[j],Player));}opponentIndex=saved;}
+int Desktop_OpponentLateCurrent(EntityPlayer*b){if(autoOwned(b))return b->deathType||b->state==Player_State_Death||b->state==Player_State_Drown;if(!Desktop_IsOpponent(b)){if(b==player()&&b->deathType){beginDeath();return 1;}if(b->sidekick&&buddyManual&&b->deathType)return 1;if(!buddyManual)buddyOpponentContact(b);return 0;}if(opponent.dying)return 1;if(b->deathType){opponentBefore(b);return 1;}return 0;}
 
 static void opponentLethalFixture(int state){
     resetPlayer();EntityPlayer*a=player();spawnOpponent(1,(a->position.x>>16)+8,a->position.y>>16);EntityPlayer*b=opponentPlayer();
@@ -482,16 +483,18 @@ static void Desktop_OpponentClimb(void){int saved=opponentIndex,n=opponentIndexF
 static void opponentPreciseFlight(EntityPlayer*b){int saved=opponentIndex,n=opponentIndexFor(b);if(n>=0)opponentIndex=n;opponentPreciseFlightCurrent(b);opponentIndex=saved;}
 
 static void routeOpponentPads(void){
- int saved=opponentIndex;uint8 claimed[64]={0};
+ static uint8 keyboardOwned[DESKTOP_PARTY_COUNT];int saved=opponentIndex,buddyWasManual=buddyManual;uint8 claimed[64]={0};playerOneReserve(claimed);
  for(int n=0;n<DESKTOP_OPPONENT_CAPACITY;n++)if(opponents[n].active){
   opponentIndex=n;int d=opponent.controllerDevice;
   if(bossOpponentActor(opponentPlayer())){if(opponentManual)clearOpponentController();opponent.controllerEnabled=0;}
-  else if(d>=0&&(!controllerConnected[d]||opponent.dying)){clearOpponentController();opponent.controllerEnabled=!opponent.dying;}
+  else if(d>=0&&(!controllerConnected[d]||opponent.dying||claimed[d])){clearOpponentController();opponent.controllerEnabled=!opponent.dying;}
+  int slot=opponentSlots[n],keyboard=multiplayerKeyboardActive(slot);if(!bossOpponentActor(opponentPlayer())&&!opponent.dying&&keyboard&&multiplayerKeyboardPressed(slot)&&!opponentManual){opponentManual=1;opponent.controllerDevice=-1;opponent.jumpOld=0;opponentTookControl();}else if(!keyboard&&slot<DESKTOP_PARTY_COUNT&&keyboardOwned[slot]&&opponentManual&&opponent.controllerDevice<0){clearOpponentController();opponent.controllerEnabled=!opponent.dying;}if(slot<DESKTOP_PARTY_COUNT)keyboardOwned[slot]=keyboard;
   if(opponentManual&&opponent.controllerDevice>=0)claimed[opponent.controllerDevice]=1;
  }
  // Reserve the buddy's existing device before assigning any new actor.
- if(!buddyControllerEnabled||!buddyCharacter||(buddyDevice>=0&&(!controllerConnected[buddyDevice]||claimed[buddyDevice]))){buddyManual=controllerManual=0;buddyDevice=-1;buddyJumpOld=0;}
+ if((!buddyControllerEnabled&&buddyDevice>=0)||!buddyCharacter||(buddyDevice>=0&&(!controllerConnected[buddyDevice]||claimed[buddyDevice]))){buddyManual=controllerManual=0;buddyDevice=-1;buddyJumpOld=0;}
  if(buddyDevice>=0)claimed[buddyDevice]=1;
+ playerOneRoute(claimed);
  if(buddyControllerEnabled&&buddyCharacter&&buddyDevice<0&&!menuOpen){
   for(int d=0;d<64;d++)if(controllerConnected[d]&&!claimed[d]&&controllerEdges[d]){
    buddyDevice=d;claimed[d]=1;buddyManual=controllerManual=1;buddyAwayTicks=buddyDying=0;
@@ -499,10 +502,10 @@ static void routeOpponentPads(void){
   }
  }
  for(int d=0;d<64;d++)if(controllerConnected[d]&&controllerEdges[d]&&!claimed[d]&&!menuOpen){
-  for(int n=0;n<DESKTOP_OPPONENT_CAPACITY;n++)if(opponents[n].active&&!opponents[n].dying&&!opponents[n].manual&&opponents[n].controllerEnabled&&!opponents[n].controllerPrime){opponentIndex=n;if(bossOpponentActor(opponentPlayer()))continue;opponentManual=1;opponent.controllerDevice=d;opponent.jumpOld=0;claimed[d]=1;opponentTookControl();char msg[100];snprintf(msg,sizeof(msg),"OPPONENT %d controller takeover device=%d",n+1,d);logLine(msg);break;}
+  for(int n=0;n<DESKTOP_OPPONENT_CAPACITY;n++)if(opponents[n].active&&!opponents[n].dying&&(!opponents[n].manual||(multiplayerKeyboardActive(opponentSlots[n])&&opponents[n].controllerDevice<0))&&opponents[n].controllerEnabled&&!opponents[n].controllerPrime){opponentIndex=n;if(bossOpponentActor(opponentPlayer()))continue;opponentManual=1;opponent.controllerDevice=d;opponent.jumpOld=0;claimed[d]=1;opponentTookControl();char msg[100];snprintf(msg,sizeof(msg),"OPPONENT %d controller takeover device=%d",n+1,d);logLine(msg);break;}
  }
- for(int n=0;n<DESKTOP_OPPONENT_CAPACITY;n++)if(opponents[n].active){opponentIndex=n;opponentControllerPrime=0;if(opponentManual&&opponent.controllerDevice>=0)fillControllerInput(&opponent.input,&controllerPads[opponent.controllerDevice],&opponent.jumpOld);else memset(&opponent.input,0,sizeof(opponent.input));}
- memset(&buddyInput,0,sizeof(buddyInput));if(buddyDevice>=0)fillControllerInput(&buddyInput,&controllerPads[buddyDevice],&buddyJumpOld);
+ for(int n=0;n<DESKTOP_OPPONENT_CAPACITY;n++)if(opponents[n].active){opponentIndex=n;opponentControllerPrime=0;if(opponentManual&&opponent.controllerDevice>=0)fillControllerInputProfile(&opponent.input,&controllerPads[opponent.controllerDevice],&opponent.jumpOld,opponentSlots[n]);else memset(&opponent.input,0,sizeof(opponent.input));if(!opponent.dying&&!bossOpponentActor(opponentPlayer()))multiplayerKeyboardMerge(opponentSlots[n],&opponent.input);}
+ memset(&buddyInput,0,sizeof(buddyInput));if(buddyDevice>=0)fillControllerInputProfile(&buddyInput,&controllerPads[buddyDevice],&buddyJumpOld,1);if(!multiplayerKeyboardActive(1)&&buddyDevice<0)buddyManual=controllerManual=0;if(buddyCharacter&&multiplayerKeyboardActive(1)&&(buddyManual||multiplayerKeyboardPressed(1))){buddyManual=controllerManual=1;if(!buddyWasManual){EntityPlayer*b=RSDK_GET_ENTITY(SLOT_PLAYER2,Player);b->rings=0;b->interaction=true;}multiplayerKeyboardMerge(1,&buddyInput);}
  opponentIndex=saved;
 }
 

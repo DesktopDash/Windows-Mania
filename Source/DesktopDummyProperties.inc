@@ -1,0 +1,15 @@
+// Published window properties are copied into the existing surface snapshot.
+// Dummy UI threads never share their mutable style structs with gameplay.
+static unsigned dummyPhysicsPack(DummyTabStyle*s){unsigned v=s->property|(s->separateFaces<<15)|(s->noPush<<16)|((s->separateCollision?s->passFaces:0)<<17);for(int n=0;n<4;n++)v|=s->faceProperty[n]<<(3+3*n);return v;}
+static int dummyFaceProperty(unsigned v,int face){return v&(1<<15)?(v>>(3+3*face))&7:v&7;}
+static void dummyPropertiesPublish(HWND h,DummyTabStyle*s){SetPropA(h,"WindowsManiaDummyPhysics",(HANDLE)(INT_PTR)(dummyPhysicsPack(s)+1));}
+static HMENU dummyPropertyChoices(int base,int selected){const char*names[]={"Normal","Bouncy (cyan slime)","Bouncy (green slime)","Slippery","Damaging","Sticky"};HMENU m=CreatePopupMenu();for(int n=0;n<6;n++)AppendMenuA(m,MF_STRING|(n==selected?MF_CHECKED:0),base+n,names[n]);return m;}
+static void dummyPropertiesAppend(HMENU root,DummyTabStyle*s){HMENU m=CreatePopupMenu();AppendMenuA(m,MF_POPUP,(UINT_PTR)dummyPropertyChoices(90,s->property),"Whole tab");AppendMenuA(m,MF_STRING|(s->separateFaces?MF_CHECKED:0),81,"Separate faces");AppendMenuA(m,MF_SEPARATOR,0,NULL);const char*faces[]={"Top","Bottom","Left","Right"};for(int n=0;n<4;n++)AppendMenuA(m,MF_POPUP|(s->separateFaces?0:MF_GRAYED),(UINT_PTR)dummyPropertyChoices(100+n*10,s->faceProperty[n]),faces[n]);AppendMenuA(m,MF_SEPARATOR,0,NULL);AppendMenuA(m,MF_STRING|(s->noPush?0:MF_CHECKED),82,"Pushable");AppendMenuA(root,MF_POPUP,(UINT_PTR)m,"Properties");}
+static int dummyPropertiesCommand(HWND h,DummyTabStyle*s,int command){if(command==82)s->noPush=!s->noPush;else if(command==81)s->separateFaces=!s->separateFaces;else if(command>=90&&command<96)s->property=command-90;else if(command>=100&&command<136&&(command-100)%10<6)s->faceProperty[(command-100)/10]=(command-100)%10;else return 0;dummyPropertiesPublish(h,s);return 1;}
+
+// A short inward mask gives bounce feedback without moving the real collision
+// rectangle or stretching media pixels. The UI timer exists only during a bounce.
+static void dummyBounceMask(HWND h,DummyTabStyle*s){
+ s->deformAge=(int)((GetTickCount64()-s->deformStarted)/16);if(s->deformAge>=24){KillTimer(h,562);SetWindowRgn(h,NULL,TRUE);return;}RECT r;GetWindowRect(h,&r);int width=r.right-r.left,height=r.bottom-r.top;double amount=(s->deformStrong?36.0:21.0)*sin(s->deformAge*3.141592653589793/24)*(24-s->deformAge)/24.0;POINT polygon[132];int count=0,chosen[]={0,2,3,1};
+ for(int edge=0;edge<4;edge++)for(int n=0;n<=32;n++){int span=edge%2?height:width,pos=span*n/32,along=edge>=2?span-pos:pos;double distance=abs(along-s->deformPoint),dent=edge==chosen[s->deformFace]&&distance<80?amount*(1+cos(distance*3.141592653589793/80))/2:0;polygon[count++]=edge==0?(POINT){pos,(int)dent}:edge==1?(POINT){width-(int)dent,pos}:edge==2?(POINT){width-pos,height-(int)dent}:(POINT){(int)dent,height-pos};}HRGN region=CreatePolygonRgn(polygon,count,WINDING);if(region&&!SetWindowRgn(h,region,TRUE))DeleteObject(region);
+}

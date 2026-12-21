@@ -26,11 +26,14 @@ included in application downloads.
 - Build with functional water, bouncy slime, animated scenery and supported stage objects.
 - Scale the game down and choose which displays and desktop floors it uses.
 - Use animated stage backgrounds, scrolling options and music from your own game data.
+- Let up to five characters explore and interact independently in Free Roam.
+- Customize dummy tabs with media, colors, per-face collisions and surface properties.
+- Configure keyboard/controller profiles, move HUDs and check for updates.
 - Customize abilities, behavior, controls and presentation from the right-click menu.
 
 ## Download and install
 
-**[Download Version 1.3 for Windows](https://github.com/DesktopDash/Windows-Mania/releases/download/v1.3/WindowsMania-1.3-win64.zip)** · [Release notes and checksum](https://github.com/DesktopDash/Windows-Mania/releases/tag/v1.3)
+**[Download Version 1.4 for Windows](https://github.com/DesktopDash/Windows-Mania/releases/download/v1.4/WindowsMania-1.4-win64.zip)** · [Release notes and checksum](https://github.com/DesktopDash/Windows-Mania/releases/tag/v1.4)
 
 To get started:
 

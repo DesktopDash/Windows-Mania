@@ -57,3 +57,6 @@ needed. Keep saved layouts and preferences if you want to reuse them later.
 If this update seems unstable on your computer, try an older release:
 https://github.com/DesktopDash/Windows-Mania/releases
 Keep your previous installation until you are happy with the update.
+
+For updates, preserve DesktopSettings.ini, DesktopLevel*.bin and ControlProfiles.bin.
+Extract the full package to a new folder before copying your save files across.

@@ -7,6 +7,7 @@ static int backgroundTestPhaseInvalid(EntityParallaxSprite*e){
 static const int backgroundActs[]={0,1,2,3,4,5,6,7,8,9,10,11,13,14,15,16,17,19,20,21,22,24,25,26,27};
 #define BACKGROUND_COUNT ((int)(sizeof(backgroundActs)/sizeof(backgroundActs[0])))
 static int backgroundScrollMode,backgroundTestLaunchFailures;
+static int keepBackgroundAfterExit,backgroundOnly,backgroundExitForced;static HANDLE backgroundRetainedEvent;
 static HANDLE backgroundTravelMap;static volatile LONG*backgroundTravel;static int backgroundTravelValue,backgroundLastX,backgroundHaveX;
 static int backgroundEnabled,backgroundSelection,backgroundRotation,backgroundMinutes=10,backgroundMusic;
 static int backgroundBag[BACKGROUND_COUNT],backgroundBagIndex=BACKGROUND_COUNT;
@@ -149,6 +150,7 @@ static void backgroundInitialize(void){
     void(*setPaused)(int)=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_SetPaused");if(setPaused)setPaused(0);
     if(testMode)return;
     srand((unsigned)GetTickCount64());
+    keepBackgroundAfterExit=GetPrivateProfileIntA("Desktop","KeepBackgroundAfterExit",0,settingsFile)!=0;
     backgroundScrollMode=CLAMP(GetPrivateProfileIntA("Desktop","BackgroundScroll",0,settingsFile),0,6);
     backgroundEnabled=GetPrivateProfileIntA("Desktop","Background",0,settingsFile);backgroundSelection=CLAMP(GetPrivateProfileIntA("Desktop","BackgroundAct",0,settingsFile),0,BACKGROUND_COUNT-1);
     backgroundMusic=GetPrivateProfileIntA("Desktop","BackgroundMusic",1,settingsFile);backgroundRotation=CLAMP(GetPrivateProfileIntA("Desktop","BackgroundRotation",0,settingsFile),0,2);
@@ -201,11 +203,12 @@ static void backgroundMenu(HMENU visuals){
     AppendMenuA(bg,MF_POPUP,(UINT_PTR)acts,"Stage / act");const char*names[]={"Off","In order","Shuffle"};for(int i=0;i<3;i++)AppendMenuA(rotation,MF_STRING|(backgroundRotation==i?MF_CHECKED:0),24010+i,names[i]);AppendMenuA(bg,MF_POPUP,(UINT_PTR)rotation,"Automatic rotation");
     const int minutes[]={5,10,30,60,90};for(int i=0;i<5;i++){char label[40];snprintf(label,sizeof(label),"Every %d minutes",minutes[i]);AppendMenuA(interval,MF_STRING|(backgroundMinutes==minutes[i]?MF_CHECKED:0),24020+i,label);}AppendMenuA(bg,MF_POPUP,(UINT_PTR)interval,"Rotation interval");
     HMENU scroll=CreatePopupMenu();const char*scrollNames[]={"Off","Normal running speed","70% running speed","50% running speed","25% running speed","10% running speed","Follow Sonic's movement"};int modes[]={0,1,2,3,5,6,4};for(int n=0;n<7;n++)AppendMenuA(scroll,MF_STRING|(backgroundScrollMode==modes[n]?MF_CHECKED:0),24030+modes[n],scrollNames[n]);AppendMenuA(bg,MF_POPUP,(UINT_PTR)scroll,"Scrolling");
-    AppendMenuA(bg,MF_STRING|(backgroundMusic?MF_CHECKED:0),24001,"Match music to background");AppendMenuA(visuals,MF_POPUP,(UINT_PTR)bg,"Animated stage background");
+    AppendMenuA(bg,MF_STRING|(backgroundMusic?MF_CHECKED:0),24001,"Match music to background");AppendMenuA(bg,MF_STRING|(keepBackgroundAfterExit?MF_CHECKED:0),27601,"Keep background after exit");AppendMenuA(visuals,MF_POPUP,(UINT_PTR)bg,"Animated stage background");
 }
 static int backgroundCommand(int cmd){
     if(cmd>=24030&&cmd<=24036){backgroundScrollMode=cmd-24030;backgroundSaveInt("BackgroundScroll",backgroundScrollMode);backgroundStart();return 1;}
     if(cmd==24000){backgroundEnabled=!backgroundEnabled;if(backgroundEnabled){backgroundMusic=1;saveOption("BackgroundMusic",1);}saveOption("Background",backgroundEnabled);backgroundStart();return 1;}
+    if(cmd==27601){keepBackgroundAfterExit=!keepBackgroundAfterExit;saveOption("KeepBackgroundAfterExit",keepBackgroundAfterExit);return 1;}
     if(cmd==24001){backgroundMusic=!backgroundMusic;saveOption("BackgroundMusic",backgroundMusic);backgroundMatchMusic();return 1;}
     if(cmd>=24100&&cmd<24100+BACKGROUND_COUNT){backgroundSelect(cmd-24100);return 1;}
     if(cmd>=24010&&cmd<=24012){backgroundRotation=cmd-24010;backgroundBagIndex=BACKGROUND_COUNT;backgroundSaveInt("BackgroundRotation",backgroundRotation);backgroundDeadline=GetTickCount64()+(ULONGLONG)backgroundMinutes*60000;return 1;}

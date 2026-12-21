@@ -45,7 +45,7 @@ static int lifecycleBeginIntro(int mode){
  if(mode==1)lifecycleSonic.animatorSonic.frameID=lifecycleSonic.animatorSonic.frameCount-1;
  lifecycleMode=1;lifeTicks=introLeaving=introFade=lifePromptReady=lifeStartOld=lifeMouseStart=0;lifecycleBackgroundAlpha(0);
  for(int n=0;n<DESKTOP_ACTOR_COUNT;n++){EntityPlayer*p=RSDK_GET_ENTITY(n,Player);p->visible=false;}
- if(hudWindow)ShowWindow(hudWindow,SW_HIDE);
+ hudShowAll(0);
  originalStopChannel(0);if(soundEnabled&&introAudioEnabled){uint32 loop=0;const char*(*track)(uint32*)=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_TitleMusic");const char*path=track?track(&loop):NULL;if(path&&*path){snprintf(lifecycleTitleTrack,sizeof(lifecycleTitleTrack),"%s",path);RSDK.PlayStream(path,0,0,loop,true);}}
  if(!testMode&&focusOnClick&&overlay){SetForegroundWindow(overlay);SetFocus(overlay);}
  char log[180];snprintf(log,sizeof(log),"INTRO begin mode=%d nativeObjects=%d prompt=%ld,%ld,%ld,%ld character=%d",mode,lifecycleLogoCount,lifePromptBounds.left,lifePromptBounds.top,lifePromptBounds.right,lifePromptBounds.bottom,player()->characterID);logLine(log);
@@ -72,12 +72,12 @@ static void lifecycleBeginGameOver(void){
  lifecycleGameOverContext(lifecycleCreateGameOver);lifeGameOver->active=ACTIVE_NEVER;lifeGameOver->visible=false;
  for(int n=0;n<ENTITY_COUNT;n++){Entity*e=RSDK_GET_ENTITY_GEN(n);if(n!=SLOT_ZONE&&(!Music||e->classID!=Music->classID)){e->active=ACTIVE_NEVER;e->visible=false;e->interaction=false;}}
  lifecycleMode=3;lifeTicks=0;lifeExitDeadline=GetTickCount64()+15000;originalStopChannel(0);musicPlayingKind=0;bossMusicTrack=bossMusicSilence=0;
- if(hudWindow)ShowWindow(hudWindow,SW_HIDE);if(terrainWindow)ShowWindow(terrainWindow,SW_HIDE);if(overlay)SetTimer(overlay,25003,200,NULL);
+ hudShowAll(0);if(terrainWindow)ShowWindow(terrainWindow,SW_HIDE);if(overlay)SetTimer(overlay,25003,200,NULL);
  logLine("GAME OVER native letter animation started; exit bypasses Sonic farewell");
 }
 static BOOL CALLBACK lifecycleFadeWindow(HWND h,LPARAM alpha){
  DWORD process=0;GetWindowThreadProcessId(h,&process);char name[96]={0};GetClassNameA(h,name,sizeof(name));
- if(process==GetCurrentProcessId()&&!strncmp(name,"DesktopMania",12)&&!presentationWindow(h)&&h!=hudWindow&&h!=engineWindow){
+ if(process==GetCurrentProcessId()&&!strncmp(name,"DesktopMania",12)&&!presentationWindow(h)&&!hudOwnWindow(h)&&h!=engineWindow){
   SetWindowLongPtr(h,GWL_EXSTYLE,GetWindowLongPtr(h,GWL_EXSTYLE)|WS_EX_LAYERED);SetLayeredWindowAttributes(h,0,(BYTE)alpha,LWA_ALPHA);
  }return TRUE;
 }
@@ -97,7 +97,7 @@ static void lifecycleTick(void){
  }else if(lifecycleMode==2){
   if(lifeExitFade){
    lifeExitFade++;sceneOpacity=MAX(0,255-(lifeExitFade-1)*255/30);
-   static void(*backgroundAlpha)(int);if(!backgroundAlpha)backgroundAlpha=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_BackgroundSurfaceAlpha");if(backgroundAlpha)backgroundAlpha(sceneOpacity);
+   static void(*backgroundAlpha)(int);if(!backgroundAlpha)backgroundAlpha=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_BackgroundSurfaceAlpha");if(backgroundAlpha&&!(keepBackgroundAfterExit&&backgroundEnabled))backgroundAlpha(sceneOpacity);
    EnumWindows(lifecycleFadeWindow,sceneOpacity);if(!lifecycleExitSoundPending())RSDK.SetChannelAttributes(0,sceneOpacity/255.0f,0,1);
    if(!sceneOpacity&&!lifecycleExitSoundPending()){logLine("EXIT scene fade completed");quitNow();}return;
   }
@@ -108,7 +108,7 @@ static void lifecycleTick(void){
 }
 static void lifecycleFinishIntro(void){
  lifecycleBackgroundAlpha(255);lifecycleMode=0;lifeDropFade=1;resetPlayer();resetBuddy();memset(oldKeys,0,sizeof(oldKeys));memset(&ControllerInfo[CONT_P1],0,sizeof(ControllerInfo[CONT_P1]));elapsedTicks=0;
- if(hudWindow&&showStats)ShowWindow(hudWindow,SW_SHOWNOACTIVATE);
+ if(showStats)hudShowAll(1);
  setMusic(musicEnabled);if(backgroundMusicMatching())backgroundMatchMusic();logLine("INTRO completed; normal character drop-in");
 }
 static void lifecycleClip(uint8 screen,int32 left,int32 top,int32 right,int32 bottom);

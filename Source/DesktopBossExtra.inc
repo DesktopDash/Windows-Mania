@@ -12,7 +12,7 @@ static void bossGiftRing(void){
     if(count)RSDK.PlaySfx(Ring->sfxRing,false,255);
     char line[100];snprintf(line,sizeof(line),"RUSH direct gift players=%d ringsEach=3",count);logLine(line);
 }
-static void bossPlayerDied(void){if(!boss.kind&&!bossRush)return;bossRestartKind=0;bossRush=0;saveOption("BossRush",0);clearBossEncounter();logLine("BOSS player defeated; encounter removed without reset");}
+static void bossPlayerDied(void){if(!boss.kind&&!bossRush)return;if(keepBossesAfterDeath){bossRetainedDeath=1;logLine("BOSS encounter retained after defeat");return;}bossRestartKind=0;bossRush=0;saveOption("BossRush",0);clearBossEncounter();logLine("BOSS player defeated; encounter removed without reset");}
 static void spawnShinobi(void){
     if(!bossLoad("Ice","PSZ2")||!bossLoad("HeavyShinobi","PSZ2")){logLine("SHINOBI assets unavailable");removeBosses();return;}
     // Ice may already be attached by Shiversaw with the Act 1 sheet, which

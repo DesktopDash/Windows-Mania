@@ -17,7 +17,8 @@ static Vector2 wallpaperView;
 static ScanlineInfo wallpaperScanlines[SCREEN_YSIZE];
 static FILE* wallpaperLog;
 static int wallpaperSceneryIDs[3];
-static bool desktopPaused;
+static bool desktopPaused,desktopBackgroundOnly;
+extern "C" __declspec(dllexport) void Desktop_SetBackgroundOnly(int parked){desktopBackgroundOnly=parked!=0;}
 static HANDLE desktopPauseEvent,backgroundPauseEvent;
 extern "C" bool Desktop_NativeBossEnded();
 extern "C" __declspec(dllexport) void Desktop_SetPaused(int paused){
@@ -28,7 +29,7 @@ extern "C" __declspec(dllexport) void Desktop_SetPaused(int paused){
 extern "C" bool Desktop_IsPaused(){
     const char*nativeParent=getenv("DESKTOP_MANIA_NATIVE_BOSS");
     if(nativeParent&&Desktop_NativeBossEnded())return true;
-    if(!getenv("DESKTOP_MANIA_BACKGROUND")&&!nativeParent)return desktopPaused;
+    if(!getenv("DESKTOP_MANIA_BACKGROUND")&&!nativeParent)return desktopPaused||desktopBackgroundOnly;
     if(!backgroundPauseEvent){const char*parent=nativeParent?nativeParent:getenv("DESKTOP_MANIA_BACKGROUND_PARENT");if(parent){char name[80];snprintf(name,sizeof(name),"Local\\DesktopManiaPause_%s",parent);backgroundPauseEvent=OpenEventA(SYNCHRONIZE,FALSE,name);}}
     return backgroundPauseEvent&&WaitForSingleObject(backgroundPauseEvent,0)==WAIT_OBJECT_0;
 }

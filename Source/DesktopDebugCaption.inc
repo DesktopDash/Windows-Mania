@@ -5,6 +5,8 @@ static void debugItemLabel(int index,int variant,char*out,size_t size){
  else if(SignPost&&cls==SignPost->classID){const char*variants[]={"Finish","Spin only","Airborne bonus","Airborne spin only"};snprintf(out,size,"Signpost (%s)",variants[variant%4]);}
  else if(ItemBox&&cls==ItemBox->classID)snprintf(out,size,"%s monitor",monitorLabels[variant%ITEMBOX_COUNT]);
  else if(Woodrow&&cls==Woodrow->classID)snprintf(out,size,"Woodrow (%s)",variant%2?"without tree":"with tree");
+ else if(legacyPlatformLabel(index,variant,out,size)){}
+ else if(nativePlatformLabel(index,variant,out,size)){}
  else if(cpzPresetLabel(index,variant,out,size)){}
  else if(Spikes&&cls==Spikes->classID){const char*directions[]={"Up-facing","Down-facing","Right-facing","Left-facing"};snprintf(out,size,"%s spikes",directions[debugSpikeOrientation(variant,player()->direction)]);}
  else if(Platform&&cls==Platform->classID&&platformStyleCount)snprintf(out,size,"%s - %s",name,platformStyles[variant%platformStyleCount].label);

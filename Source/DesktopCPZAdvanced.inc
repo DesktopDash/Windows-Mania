@@ -35,7 +35,7 @@ static void cpzAdvancedBind(void){
 }
 static int cpzAdvancedClass(const char*name){
 #define TERRAIN_CLASS(n) if(!strcmp(name,#n)&&n)return n->classID;
- TERRAIN_CLASS(TransportTube) TERRAIN_CLASS(BreakableWall) TERRAIN_CLASS(CollapsingPlatform) TERRAIN_CLASS(ForceUnstick) TERRAIN_CLASS(InvisibleBlock) TERRAIN_CLASS(SpinBooster) TERRAIN_CLASS(ForceSpin) TERRAIN_CLASS(SpikeLog)
+ TERRAIN_CLASS(TransportTube) TERRAIN_CLASS(BreakableWall) TERRAIN_CLASS(CollapsingPlatform) TERRAIN_CLASS(ForceUnstick) TERRAIN_CLASS(InvisibleBlock) TERRAIN_CLASS(SpinBooster) TERRAIN_CLASS(ForceSpin) TERRAIN_CLASS(SpikeLog) TERRAIN_CLASS(CableWarp) TERRAIN_CLASS(PathInverter)
 #undef TERRAIN_CLASS
  return 0;
 }
@@ -58,7 +58,7 @@ static void cpzAdvancedTick(void){
    int slot=SceneInfo->createSlot;uint16 frames=Platform->aniFrames;Platform->aniFrames=cpzPlatformFrames;
    terrainContext[slot]=(DesktopTerrainContext){cls,f[0],f[1],f[3]-(original[0]>>16),f[4]-(original[1]>>16)};
    int created=create(f[1],f[2],cls,slot,fixed(f[3]),fixed(f[4]));Platform->aniFrames=frames;if(created<0)continue;
-   cpzNativeClasses[slot]=cls;cpzTubeOwner[slot]=0;cpzSourceAct[slot]=f[1];cpzSourceID[slot]=f[2];cpzSourceX[slot]=fixed(f[3])-original[0];cpzSourceY[slot]=fixed(f[4])-original[1];
+   cpzNativeClasses[slot]=cls;cpzTubeOwner[slot]=0;cpzSourceAct[slot]=f[1];cpzSourceID[slot]=f[2];cpzSourceX[slot]=fixed(f[3])-original[0];cpzSourceY[slot]=fixed(f[4])-original[1];if(f[1]==5)spzRemember(slot);
    cpzAdvanced[cpzAdvancedCount++]=(CPZAdvancedObject){f[0],f[1],f[2],slot,cls,f[3],f[4],1};
   }
   for(int n=0;n<cpzAdvancedCount;){CPZAdvancedObject*r=&cpzAdvanced[n];if(r->seen){n++;continue;}Entity*e=RSDK_GET_ENTITY_GEN(r->slot);if(cpzAdvancedLive(r)){desktopLevelObjectDelete(e);destroyEntity(e);}cpzSourceAct[r->slot]=cpzSourceID[r->slot]=0;cpzAdvanced[n]=cpzAdvanced[--cpzAdvancedCount];}

@@ -189,13 +189,13 @@ static void desktopCPZRegister(void){
  SCRIPTED(DNARiser,desktopDNAPreview,desktopDNASpawn,"Chemical Plant - DNA bubble lift");
  SCRIPTED(StickyPlatform,desktopStickyPreview,desktopStickySpawn,"Chemical Plant - Sticky platform");
  attachObject("TransportTube","CPZ");
- cpzPresetsRegister();terrainNativeRegister();
+ attachObject("PopcornKernel","SPZ1");attachObject("PlatformNode","SPZ1");attachObject("PlatformControl","SPZ1");cpzPresetsRegister();terrainNativeRegister();
 #undef SCRIPTED
 }
 
 int Desktop_LevelObjectSuspended(void*value){
  if(!ready||nativeBossMode())return 0;Entity*e=value;
- if(Desktop_ItemHeld(e))return 1;
+ if(Desktop_ItemHeld(e)||spzChildHeld(e))return 1;
  if(DNARiser&&e->classID==DNARiser->classID){EntityDNARiser*d=value;if(d->parent&&Desktop_ItemHeld(d->parent))return 1;}
  if(!cpzOwns(e)&&!(DNARiser&&e->classID==DNARiser->classID)&&!(StickyPlatform&&e->classID==StickyPlatform->classID))return 0;
  if(boss.kind||nativeBossParentActive()||bossCelebration){

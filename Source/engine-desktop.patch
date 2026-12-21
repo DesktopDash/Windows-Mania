@@ -423,7 +423,7 @@ index cb1913f..dddd382 100644
  bool32 LoadVideo(const char *filename, double startDelay, bool32 (*skipCallback)());
  void ProcessVideo();
 diff --git a/RSDKv5/RSDK/Scene/Object.cpp b/RSDKv5/RSDK/Scene/Object.cpp
-index 95a89de..8159b41 100644
+index 95a89de..a757e98 100644
 --- a/RSDKv5/RSDK/Scene/Object.cpp
 +++ b/RSDKv5/RSDK/Scene/Object.cpp
 @@ -1,6 +1,8 @@
@@ -535,7 +535,38 @@ index 95a89de..8159b41 100644
  
  #if RETRO_VER_EGS || RETRO_USE_DUMMY_ACHIEVEMENTS
                              if (i == list->entityCount - 1)
-@@ -1097,8 +1108,8 @@ Entity *RSDK::CreateEntity(uint16 classID, void *data, int32 x, int32 y)
+@@ -1032,9 +1043,20 @@ int32 RSDK::GetEntityCount(uint16 classID, bool32 isActive)
+     return entityCount;
+ }
+ 
++#if RSDK_USE_DESKTOP
++// Identity changes only on allocation/reset; no per-frame work is added.
++static uint32 desktopEntityEpoch[ENTITY_COUNT];
++extern "C" __declspec(dllexport) uint32 Desktop_EntityGeneration(int slot){return slot>=0&&slot<ENTITY_COUNT?desktopEntityEpoch[slot]:0;}
++extern "C" void Desktop_MarkEntityGeneration(int slot){if(slot>=0&&slot<ENTITY_COUNT){if(!++desktopEntityEpoch[slot])++desktopEntityEpoch[slot];}}
++#endif
++
+ void RSDK::ResetEntity(Entity *entity, uint16 classID, void *data)
+ {
+     if (entity) {
++#if RSDK_USE_DESKTOP
++        uintptr_t address=(uintptr_t)entity,base=(uintptr_t)objectEntityList;
++        if(address>=base&&address<base+sizeof(EntityBase)*ENTITY_COUNT)Desktop_MarkEntityGeneration((address-base)/sizeof(EntityBase));
++#endif
+         ObjectClass *info = &objectClassList[stageObjectIDs[classID]];
+         memset(entity, 0, info->entityClassSize);
+ 
+@@ -1066,6 +1088,9 @@ void RSDK::ResetEntitySlot(uint16 slot, uint16 classID, void *data)
+     slot                = slot < ENTITY_COUNT ? slot : (ENTITY_COUNT - 1);
+ 
+     Entity *entity = &objectEntityList[slot];
++#if RSDK_USE_DESKTOP
++    Desktop_MarkEntityGeneration(slot);
++#endif
+     memset(&objectEntityList[slot], 0, object->entityClassSize);
+ 
+     if (object->create) {
+@@ -1097,8 +1122,8 @@ Entity *RSDK::CreateEntity(uint16 classID, void *data, int32 x, int32 y)
  
      int32 permCnt = 0, loopCnt = 0;
      while (entity->classID) {
@@ -546,7 +577,17 @@ index 95a89de..8159b41 100644
              break;
  
          if (entity->isPermanent)
-@@ -1241,3 +1252,5 @@ void RSDK::ClearStageObjects()
+@@ -1119,6 +1144,9 @@ Entity *RSDK::CreateEntity(uint16 classID, void *data, int32 x, int32 y)
+         ++loopCnt;
+     }
+ 
++#if RSDK_USE_DESKTOP
++    Desktop_MarkEntityGeneration(sceneInfo.createSlot);
++#endif
+     memset(entity, 0, object->entityClassSize);
+     entity->position.x  = x;
+     entity->position.y  = y;
+@@ -1241,3 +1269,5 @@ void RSDK::ClearStageObjects()
          }
      }
  }

@@ -1,0 +1,16 @@
+static int carry25Case(int floor,int enabled,int window,int speed){
+ EntityPlayer*p=player(),*b=RSDK_GET_ENTITY(SLOT_PLAYER2,Player);standingWindow=NULL;supportY=-1;memset(supportWindows,0,sizeof(supportWindows));for(int n=0;n<DESKTOP_ACTOR_COUNT;n++)supportYs[n]=-1;
+ desktopDisplays[0].floor=enabled;surfaceCount=window?1:0;if(window){surfaces[0]=(Surface){0};surfaces[0].l=20;surfaces[0].rgt=worldW-20;surfaces[0].t=floor;surfaces[0].b=floor+24;surfaces[0].taskbar=window==2;surfaces[0].r=(RECT){originX+(int)(20*scaleX),originY+(int)(floor*scaleY),originX+(int)((worldW-20)*scaleX),originY+(int)((floor+24)*scaleY)};}
+ p->state=Player_State_FlyCarried;p->onGround=false;p->collisionFlagV=0;p->deathType=0;p->collisionMode=CMODE_FLOOR;p->tileCollisions=TILECOLLISION_DOWN;p->groundVel=0;p->nextGroundState=StateMachine_None;RSDK.SetSpriteAnimation(p->aniFrames,ANI_HANG,&p->animator,true,0);Hitbox*h=Player_GetHitbox(p);int bottom=h?h->bottom:20;
+ p->position=(Vector2){fixed(worldW/2),fixed(floor-bottom-2)};p->velocity=(Vector2){0,0};b->state=Player_State_TailsFlight;b->onGround=false;b->collisionMode=0;b->groundVel=0;b->position=(Vector2){p->position.x,p->position.y-fixed(28)+fixed(8)};b->velocity=(Vector2){0,fixed(speed)};b->flyCarryTimer=0;p->flyCarryLeaderPos=p->position;p->flyCarrySidekickPos=p->position;
+ Entity*context=SceneInfo->entity;uint16 slot=SceneInfo->entitySlot;SceneInfo->entity=(Entity*)b;SceneInfo->entitySlot=SLOT_PLAYER2;Player_HandleFlyCarry(p);int result=(enabled||window)?p->onGround&&p->position.y+fixed(bottom)<=fixed(floor)&&!p->deathType:!p->onGround&&p->position.y+fixed(bottom)>fixed(floor);
+ if(enabled||window){SceneInfo->entity=(Entity*)p;SceneInfo->entitySlot=SLOT_PLAYER1;Player_State_FlyCarried();result&=p->state==Player_State_Ground&&b->flyCarryTimer==30;}
+ SceneInfo->entity=context;SceneInfo->entitySlot=slot;return result;
+}
+static void carry25Checks(void){
+ removeBosses();editorClearAll();clearItems();int oldBuddy=buddyCharacter;EntityPlayer oldPlayer=*player();setBuddy(ID_TAILS);DesktopDisplay monitors[DESKTOP_DISPLAY_LIMIT];memcpy(monitors,desktopDisplays,sizeof(monitors));int oldCount=desktopDisplayCount,oldSurfaces=surfaceCount,oldWindows=windowCollision;Surface savedSurfaces[256];memcpy(savedSurfaces,surfaces,sizeof(surfaces));desktopDisplayCount=1;memset(desktopDisplays,0,sizeof(desktopDisplays));desktopDisplays[0].rect=(RECT){originX,originY,originX+physicalW,originY+physicalH};windowCollision=1;
+ int floor=carry25Case(worldH,1,0,2),fast=carry25Case(worldH,1,0,24),pit=carry25Case(worldH,0,0,2),tab=carry25Case(worldH/2,0,1,2),taskbar=0;
+ // Repeat with the same rectangle marked as a taskbar to cover its filter path.
+ taskbar=carry25Case(worldH-32,1,2,2);
+ memcpy(desktopDisplays,monitors,sizeof(monitors));desktopDisplayCount=oldCount;memcpy(surfaces,savedSurfaces,sizeof(surfaces));surfaceCount=oldSurfaces;windowCollision=oldWindows;setBuddy(oldBuddy);*player()=oldPlayer;standingWindow=NULL;supportY=-1;char line[180];snprintf(line,sizeof(line),"CARRY25 passed=%d desktopLanding=%d fastDescent=%d disabledFloorPit=%d windowLanding=%d taskbarLanding=%d",floor&&fast&&pit&&tab&&taskbar,floor,fast,pit,tab,taskbar);logLine(line);
+}

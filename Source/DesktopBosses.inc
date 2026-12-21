@@ -101,7 +101,7 @@ static int bossOpponentMonitorsAllowed(void){return !boss.kind&&!bossRush;}
 static int bossPlayerPickable(Entity*e){return chaosActor((EntityPlayer*)e)||(boss.kind==5&&boss.root>=0&&e==RSDK_GET_ENTITY_GEN(boss.root));}
 EntityPlayer *Desktop_AttackTarget(Entity*source){if(nativeBossMode())return nativeBossTarget(source,0);
  EntityPlayer*choices[DESKTOP_ACTOR_COUNT];int count=0;
- for(int slot=0;slot<DESKTOP_PARTY_COUNT;slot++){EntityPlayer*p=RSDK_GET_ENTITY(slot,Player);if((Entity*)p==source||!combatAlive(p))continue;if(slot==0||Desktop_IsOpponent(p)||Desktop_IsControlled(p))choices[count++]=p;}
+ for(int slot=0;slot<DESKTOP_PARTY_COUNT;slot++){EntityPlayer*p=RSDK_GET_ENTITY(slot,Player);if((Entity*)p==source||!combatAlive(p))continue;if(slot==0||autoOwned(p)||Desktop_IsOpponent(p)||Desktop_IsControlled(p))choices[count++]=p;}
  return count?choices[((frames/240)+(source?RSDK.GetEntitySlot(source):0))%count]:player();
 }
 static int metalWrapX(int);
@@ -121,6 +121,7 @@ static void coopReviveBetween(void){
  for(int s=0;s<DESKTOP_PARTY_COUNT;s++)if(coopRoster[s]&&coopDead[s]&&(s==0||(s==1&&buddyCharacter)||((!bossRush||controlledOpponentCoop)&&controlledOpponentRespawn&&Desktop_IsControlled(RSDK_GET_ENTITY(s,Player))))){EntityPlayer*p=RSDK_GET_ENTITY(s,Player);coopDead[s]=coopDeathAge[s]=0;int oi=opponentIndexFor(p);if(oi>=0)opponents[oi].waitingRespawn=opponents[oi].respawnAge=opponents[oi].dying=0;coopRestore(p,anchor);}
 }
 static int coopDeath(EntityPlayer*p){
+ if(bossRetainedDeath)return 0;
  if(!boss.kind)return 0;coopCollect();int s=RSDK.GetEntitySlot(p);if(!coopActive||s<0||s>=DESKTOP_PARTY_COUNT||!coopRoster[s])return 0;if(coopDead[s])return 1;
  coopDead[s]=1;coopDeathAge[s]=0;if(s==0){deaths++;if(!infiniteLives&&p->lives>0)p->lives--;}
  if(Desktop_IsOpponent(p)&&Desktop_IsControlled(p)&&controlledOpponentRespawn)opponentQueueRespawn(p);
@@ -136,15 +137,17 @@ static int coopPlayerBefore(EntityPlayer*p){
  return 1;
 }
 static void coopTick(void){
+ if(bossRetainedDeath)return;
  if(!boss.kind)return;coopCollect();if(!coopActive||nativeBossParentActive())return;int alive=0;
  for(int s=0;s<DESKTOP_PARTY_COUNT;s++)if(coopRoster[s]&&!coopDead[s]){EntityPlayer*p=RSDK_GET_ENTITY(s,Player);if(p->classID!=Player->classID){coopDead[s]=1;continue;}if(p->deathType)coopDeath(p);else alive++;}
- if(alive){if(boss.finish)coopReviveBetween();return;}int leaderDown=coopDead[0],buddyDown=coopDead[1];coopActive=0;memset(coopRoster,0,sizeof(coopRoster));memset(coopDead,0,sizeof(coopDead));removeBosses();logLine("COOP all teammates down; encounter and rush ended");if(leaderDown){coopDeathPaid=1;player()->deathType=PLAYER_DEATH_DIE_USESFX;beginDeath();}if(buddyDown&&buddyCharacter){buddyDying=0;resetBuddy();RSDK_GET_ENTITY(SLOT_PLAYER2,Player)->rings=0;}
+ if(alive){if(boss.finish)coopReviveBetween();return;}int leaderDown=coopDead[0],buddyDown=coopDead[1];coopActive=0;memset(coopRoster,0,sizeof(coopRoster));memset(coopDead,0,sizeof(coopDead));if(!keepBossesAfterDeath)removeBosses();else bossRetainedDeath=1;logLine(keepBossesAfterDeath?"COOP all teammates down; encounter retained":"COOP all teammates down; encounter and rush ended");if(leaderDown){coopDeathPaid=1;player()->deathType=PLAYER_DEATH_DIE_USESFX;beginDeath();}if(buddyDown&&buddyCharacter){buddyDying=0;resetBuddy();RSDK_GET_ENTITY(SLOT_PLAYER2,Player)->rings=0;}
 }
 static void bossTick(void);static void startBoss(int,int);static void setBossRush(int);static void bossFinish(void);
 static int additionalBossEntity(Entity*);static int additionalBossMove(Entity*,int,int);
 static int meterBossEntity(Entity*);
 static int bossEntity(Entity*e){if(additionalBossEntity(e))return 1;return e&&((SilverSonic&&e->classID==SilverSonic->classID)||(MSBomb&&e->classID==MSBomb->classID)||(DDWrecker&&e->classID==DDWrecker->classID)||(MetalSonic&&e->classID==MetalSonic->classID)||(MSHologram&&e->classID==MSHologram->classID)||(MSOrb&&e->classID==MSOrb->classID)||(HeavyShinobi&&e->classID==HeavyShinobi->classID));}
 static void clearBossEncounter(void){
+    bossRetainedDeath=0;
     chaosClear();
     if(boss.kind==30)phantomClear();
     if(boss.kind==29)laundroClear();
@@ -260,3 +263,10 @@ static void bossReport(void){
 #include "DesktopBossChaosAliases.inc"
 #include "DesktopBossSession.inc"
 #include "DesktopBossChaos.inc"
+
+static void bossKeptRespawn(EntityPlayer*p){
+ if(!bossRetainedDeath)return;bossRetainedDeath=0;if(!boss.kind)return;
+ int x=boss.homeX;if(x<24||x>worldW-24)x=wx((mainMonitor.left+mainMonitor.right)/2);
+ if(bossWindowKind)x=(bossWindowRect.left+bossWindowRect.right)/2;
+ p->position.x=fixed(CLAMP(x,24,worldW-24));p->position.y=fixed(bossFloor(p->position.x>>16)-48);p->onGround=false;p->state=Player_State_Air;p->blinkTimer=180;
+}

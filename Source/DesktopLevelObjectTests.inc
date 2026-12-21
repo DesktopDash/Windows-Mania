@@ -76,7 +76,7 @@ static void cpzNativeObjectStep(Entity*e){
 static void cpzPresetChecks(void){
  clearItems();editorClearAll();resetPlayer();player()->position=(Vector2){fixed(50),fixed(50)};player()->state=Player_State_Static;int total=0,ok=1;Entity*saved=SceneInfo->entity;int savedSlot=SceneInfo->entitySlot,savedTimer=Zone->timer;void(*refresh)(void)=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_TestRefreshEntities");
  for(int n=0;n<sizeof(cpzPresets)/sizeof(cpzPresets[0]);n++){
-  DesktopCPZPreset*p=&cpzPresets[n];int valid=p->cls>0&&p->count>0;char line[160];
+  DesktopCPZPreset*p=&cpzPresets[n];if(!p->count)continue;int valid=p->cls>0&&p->count>0;char line[160];
   for(int v=0;v<p->count&&valid;v++){
    int slot=cpzPresetCreate(p,v,400,300);if(slot<0){valid=0;break;}Entity*e=RSDK_GET_ENTITY_GEN(slot);valid&=e->classID==p->cls&&e->visible;
    if(!strcmp(p->name,"TwistedTubes"))valid&=((EntityTwistedTubes*)e)->height==cpzPresetValue(p,v,"height",0);
@@ -134,13 +134,13 @@ static void cpzAdvancedLinkChecks(void){
 
 
 static void debugCategoryChecks(void){
- int savedActive=DebugMode->debugActive,savedEditor=editorMode,savedCategory=debugCategory,savedHeader=debugCategoryHeader,savedSeen=debugHintSeen,savedStart=debugHintStart,savedLast=debugLastActive,savedFrames=frames,savedID=DebugMode->itemID,savedVariant=DebugMode->itemType,total=DebugMode->itemCount;
+ int savedActive=DebugMode->debugActive,savedEditor=editorMode,savedCategory=debugCategory,savedHeader=debugCategoryHeader,savedSeen=debugHintSeen,savedStart=debugHintStart,savedLast=debugLastActive,savedFrames=frames,savedID=DebugMode->itemID,savedVariant=DebugMode->itemType,total=DebugMode->itemCount,categoryCount=sizeof(debugCategoryNames)/sizeof(debugCategoryNames[0]);
  editorMode=0;DebugMode->debugActive=1;debugLastActive=debugHintSeen=0;debugCategory=4;frames=1000;debugObserve();int first=debugCategory==0&&debugHintAlpha()==255;frames=1185;first&=debugHintAlpha()>0&&debugHintAlpha()<255;frames=1211;first&=debugHintAlpha()==0;
  DebugMode->debugActive=0;debugObserve();DebugMode->debugActive=1;debugObserve();int once=debugCategory==0&&debugHintAlpha()==255,filters=1,cater=0,hiddenTube=1,all=1;
- for(int i=0;i<total;i++){if(DebugMode->classIDs[i]==CaterkillerJr->classID)cater=debugCategoryAccept(i,0)&&debugCategoryAccept(i,2);if(TwistedTubes&&DebugMode->classIDs[i]==TwistedTubes->classID)hiddenTube=0;int any=0;for(int c=0;c<6;c++)any|=debugCategoryAccept(i,c);all&=any;}
- for(int c=0;c<6;c++){debugCategory=c;debugSelectStep(1);int firstItem=DebugMode->itemID,count=0;do{filters&=debugCategoryAccept(DebugMode->itemID,c);count++;debugSelectStep(1);}while(DebugMode->itemID!=firstItem&&count<=total);filters&=count==debugCategoryCount(c);}
+ for(int i=0;i<total;i++){if(DebugMode->classIDs[i]==CaterkillerJr->classID)cater=debugCategoryAccept(i,0)&&debugCategoryAccept(i,2);if(TwistedTubes&&DebugMode->classIDs[i]==TwistedTubes->classID)hiddenTube=0;int any=0;for(int c=0;c<categoryCount;c++)any|=debugCategoryAccept(i,c);all&=any;}
+ for(int c=0;c<categoryCount;c++){debugCategory=c;debugSelectStep(1);int firstItem=DebugMode->itemID,count=0;do{filters&=debugCategoryAccept(DebugMode->itemID,c);count++;debugSelectStep(1);}while(DebugMode->itemID!=firstItem&&count<=total);filters&=count==debugCategoryCount(c);}
  debugCycleCategory();int header=debugCategory==0&&debugHintAlpha()==255;frames+=180;header&=debugHintAlpha()==255;frames+=15;header&=debugHintAlpha()>0&&debugHintAlpha()<255;frames+=16;header&=debugHintAlpha()==0;
- debugCycleCategory();frames+=600;header&=debugCategory!=0&&debugHintAlpha()==255;for(int n=0;n<5;n++)debugCycleCategory();header&=debugCategory==0&&debugHintAlpha()==255;frames+=211;header&=debugHintAlpha()==0;
+ debugCycleCategory();frames+=600;header&=debugCategory!=0&&debugHintAlpha()==255;for(int n=0;n<categoryCount-1;n++)debugCycleCategory();header&=debugCategory==0&&debugHintAlpha()==255;frames+=211;header&=debugHintAlpha()==0;
  debugCategory=0;int normal[DEBUGMODE_OBJECT_COUNT],normalCount=debugCategoryView(normal),fullNormal=normalCount==total,grouped=1;for(int n=0;n<normalCount;n++){fullNormal&=debugCategoryAccept(normal[n],0);if(n)grouped&=debugItemGroup(normal[n-1])<=debugItemGroup(normal[n]);}header&=fullNormal&&grouped;
  int master=DebugMode->itemCount==total;char line[200];snprintf(line,sizeof(line),"DEBUG CATEGORIES passed=%d normalIncludesCaterkiller=%d fullRandomCatalogue=%d filters=%d hintFade=%d everyOpeningHint=%d categoryPinAndNormalFade=%d tubeAbsent=%d",cater&&master&&filters&&first&&once&&header&&hiddenTube&&all,cater,master,filters,first,once,header,hiddenTube);logLine(line);
  DebugMode->debugActive=savedActive;editorMode=savedEditor;debugCategory=savedCategory;debugCategoryHeader=savedHeader;debugHintSeen=savedSeen;debugHintStart=savedStart;debugLastActive=savedLast;frames=savedFrames;DebugMode->itemID=savedID;DebugMode->itemType=savedVariant;
@@ -287,7 +287,7 @@ static void chemicalOriginChecks(void){
 static void nativeTerrainChecks(void){
  clearItems();editorClearAll();resetPlayer();player()->position=(Vector2){fixed(40),fixed(40)};player()->state=Player_State_Static;
  int(*fixture)(int,int)=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_EditorTerrainFixture");int(*isolation)(void)=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_EditorRuntimeIsolationChecks");int isolated=isolation&&isolation();int walls=1,collapse=1,helpers=1,layouts=1,children=0,cases=0;Entity*saved=SceneInfo->entity;int oldSlot=SceneInfo->entitySlot;
- for(int act=0;act<=3;act++)for(int kind=0;kind<5;kind++){
+ for(int act=0;act<=5;act++)for(int kind=0;kind<5;kind++){
   clearItems();editorClearAll();int source=fixture?fixture(act,kind):0;if(!source)continue;cpzAdvancedTick();Entity*root=NULL;for(int n=0;n<cpzAdvancedCount;n++)if(cpzAdvanced[n].source==source&&cpzAdvanced[n].act==act){root=RSDK_GET_ENTITY_GEN(cpzAdvanced[n].slot);break;}if(!root){walls=collapse=helpers=0;continue;}cases++;SceneInfo->entity=root;SceneInfo->entitySlot=RSDK.GetEntitySlot(root);
   if(kind==0||kind==1){uint8*before=malloc(editorBytes);memcpy(before,editorData(),editorBytes);DesktopTerrainContext context=*terrainContextFor(root);int(*readTile)(int,int,int,int,int,int,int,int)=(void*)GetProcAddress(GetModuleHandle(NULL),"Desktop_EditorRuntimeSourceTile");int original[256],tx,ty,w,h,layer;
    if(kind==0){EntityBreakableWall*b=(void*)root;w=b->size.x;h=b->size.y;layer=b->priority;tx=(b->position.x>>20)-w/2;ty=(b->position.y>>20)-h/2;}else{EntityCollapsingPlatform*b=(void*)root;w=b->size.x>>20;h=b->size.y>>20;layer=b->targetLayer;tx=(b->position.x>>20)-w/2;ty=(b->position.y>>20)-h/2;}

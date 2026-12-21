@@ -195,6 +195,7 @@ static void spawnMetalIntro(void){
 }
 #include "DesktopBossExtra.inc"
 static void startBoss(int kind,int automatic){
+    if(autoActive())autoSet(0);
     if(!automatic&&multipleBosses&&chaosEligible(kind)&&chaosEligible(boss.kind)&&!bossRush&&(!boss.finish||chaosCount)){chaosSpawn(kind);return;}
     if(rivalWaiting){rivalRespawnRequested=1;rivalDeathAge=60;rivalTick();}
     bossRestartKind=0;bossVictoryEnd();if(BSS_Message){for(int s=RESERVE_ENTITY_COUNT;s<ENTITY_COUNT;s++)if(RSDK_GET_ENTITY_GEN(s)->classID==BSS_Message->classID)destroyEntitySlot(s);}

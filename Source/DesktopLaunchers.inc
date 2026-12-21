@@ -22,7 +22,7 @@ static int enemyProjectile(Entity*e){
 #undef SHOT
     return 0;
 }
-static int objectWraps(Entity*e){return wrapScreen&&wrapObjects&&e->classID<1024&&wrappedClasses[e->classID]&&!enemyProjectile(e);}
+static int objectWraps(Entity*e){return wrapScreen&&wrapObjects&&!spzChildItem(e)&&e->classID<1024&&wrappedClasses[e->classID]&&!enemyProjectile(e);}
 static const int launcherTurns[]={0,0,3,1,2,2,1,3};
 static const int launcherFlips[]={0,1,0,0,1,0,1,1};
 static const char*launcherDirections[]={"Right","Left","Up","Down","Right (upside down)","Left (upside down)","Up (mirrored)","Down (mirrored)"};

@@ -1,0 +1,11 @@
+static void playerOne18Checks(void){
+ int savedEnabled=playerOneControllerEnabled,savedBuddy=buddyCharacter,savedBuddyControl=buddyControllerEnabled;int defaults=!playerOneControllerEnabled;
+ removeOpponent();setBuddy(ID_TAILS);buddyControllerEnabled=1;buddyDevice=-1;buddyManual=0;memset(testMultiConnected,0,sizeof(testMultiConnected));memset(testMultiPads,0,sizeof(testMultiPads));testMultiConnected[0]=testMultiConnected[1]=testMultiConnected[2]=1;pollBuddyController();
+ playerOneSet(1);testMultiPads[0].buttons=0x1000|8;pollBuddyController();int assigned=playerOneDevice==0&&buddyDevice==-1&&playerOnePadInput.keyC.press&&playerOnePadInput.keyRight.down;RSDKControllerState input={0};playerOneMerge(&input);assigned&=input.keyC.press&&input.keyRight.down;
+ pollBuddyController();int held=playerOnePadInput.keyC.down&&!playerOnePadInput.keyC.press;testMultiPads[1].buttons=0x1000|4;pollBuddyController();int separate=buddyDevice==1&&playerOneDevice==0&&buddyInput.keyLeft.down&&!buddyInput.keyRight.down;
+ spawnOpponent(0,100,100);pollBuddyController();testMultiPads[2].buttons=0x1000;pollBuddyController();pollBuddyController();int opponentSeparate=0;for(int n=0;n<DESKTOP_OPPONENT_CAPACITY;n++)if(opponents[n].active)opponentSeparate|=opponents[n].controllerDevice==2;
+ testMultiConnected[0]=0;pollBuddyController();int reconnect=playerOneDevice==0&&buddyDevice==1&&!playerOnePadInput.keyC.down;testMultiConnected[0]=1;testMultiPads[0].buttons=0;pollBuddyController();testMultiPads[0].buttons=0x1000;pollBuddyController();reconnect&=playerOneDevice==0&&buddyDevice==1;
+ playerOneSet(0);pollBuddyController();int off=playerOneDevice==-1&&buddyDevice==1&&!playerOnePadInput.keyC.down;
+ removeOpponent();memset(testMultiConnected,0,sizeof(testMultiConnected));memset(testMultiPads,0,sizeof(testMultiPads));pollBuddyController();setBuddy(savedBuddy);buddyControllerEnabled=savedBuddyControl;playerOneSet(savedEnabled);
+ char line[240];snprintf(line,sizeof(line),"PLAYERONE18 passed=%d defaultOff=%d assignment=%d heldEdge=%d buddyIndependent=%d opponentIndependent=%d reconnect=%d disabledRelease=%d",defaults&&assigned&&held&&separate&&opponentSeparate&&reconnect&&off,defaults,assigned,held,separate,opponentSeparate,reconnect,off);logLine(line);
+}

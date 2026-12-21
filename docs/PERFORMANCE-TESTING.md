@@ -39,7 +39,7 @@ input latency or prove that every gameplay mechanic behaves correctly. Leave
 reporting off outside tests to avoid its small measurement overhead.
 
 
-Preview 14 adds `native_boss_draw_mean_ms`, `native_boss_sequence` and
+Reports include `native_boss_draw_mean_ms`, `native_boss_sequence` and
 `background_sequence`. Worker sequences are cumulative frame counts; compare
 changes over elapsed time within the same encounter/background. They reset
 when a worker restarts. A custom boss without a separate worker has sequence 0.

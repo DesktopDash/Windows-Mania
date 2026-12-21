@@ -1,13 +1,15 @@
 static HWAVEOUT desktopAudio;
-static volatile LONG desktopEffectsEnabled=1,desktopSoundEnabled=1,desktopPeakBits;
+static volatile LONG desktopEffectsEnabled=1,desktopSoundEnabled=1,desktopPeakBits,desktopMasterPercent=100;
 static INIT_ONCE desktopAudioOnce=INIT_ONCE_STATIC_INIT;static CRITICAL_SECTION desktopAudioMutex;
 static BOOL CALLBACK desktopInitAudioMutex(PINIT_ONCE,void*,void**){InitializeCriticalSection(&desktopAudioMutex);return TRUE;}
 void AudioDevice::Lock(){InitOnceExecuteOnce(&desktopAudioOnce,desktopInitAudioMutex,NULL,NULL);EnterCriticalSection(&desktopAudioMutex);}
 void AudioDevice::Unlock(){LeaveCriticalSection(&desktopAudioMutex);}
 extern "C" __declspec(dllexport) void Desktop_SetEffectsEnabled(int enabled){InterlockedExchange(&desktopEffectsEnabled,enabled!=0);}
 extern "C" __declspec(dllexport) void Desktop_SetSoundEnabled(int enabled){InterlockedExchange(&desktopSoundEnabled,enabled!=0);}
+extern "C" __declspec(dllexport) void Desktop_SetMasterVolume(int percent){InterlockedExchange(&desktopMasterPercent,percent<0?0:percent>100?100:percent);}
+extern "C" __declspec(dllexport) int Desktop_MasterVolume(){return InterlockedCompareExchange(&desktopMasterPercent,0,0);}
 extern "C" __declspec(dllexport) float Desktop_AudioPeak(){union{LONG i;float f;}v;v.i=InterlockedCompareExchange(&desktopPeakBits,0,0);return v.f;}
-static void desktopApplyMute(float*buffer,int count){if(!InterlockedCompareExchange(&desktopSoundEnabled,0,0))memset(buffer,0,count*sizeof(float));union{LONG i;float f;}peak;peak.f=0;for(int i=0;i<count;i++){float f=buffer[i]<0?-buffer[i]:buffer[i];if(f>peak.f)peak.f=f;}InterlockedExchange(&desktopPeakBits,peak.i);}
+static void desktopApplyMute(float*buffer,int count){int percent=InterlockedCompareExchange(&desktopMasterPercent,0,0);if(!InterlockedCompareExchange(&desktopSoundEnabled,0,0)||!percent)memset(buffer,0,count*sizeof(float));float gain=percent*.01f;union{LONG i;float f;}peak;peak.f=0;for(int i=0;i<count;i++){if(percent>0&&percent<100)buffer[i]*=gain;float f=buffer[i]<0?-buffer[i]:buffer[i];if(f>peak.f)peak.f=f;}InterlockedExchange(&desktopPeakBits,peak.i);}
 static WAVEHDR desktopHeaders[6];static float desktopSamples[6][2048];
 static HANDLE desktopAudioEvent,desktopAudioStop,desktopAudioThread;static volatile LONG desktopAudioWrites,desktopAudioUnderruns,desktopAudioThreadID;
 static DWORD WINAPI desktopAudioPump(void*){InterlockedExchange(&desktopAudioThreadID,GetCurrentThreadId());SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_ABOVE_NORMAL);HMODULE avrt=LoadLibraryA("avrt.dll");HANDLE task=NULL;DWORD index=0;typedef HANDLE(WINAPI*Begin)(LPCWSTR,LPDWORD);typedef BOOL(WINAPI*End)(HANDLE);Begin begin=avrt?(Begin)GetProcAddress(avrt,"AvSetMmThreadCharacteristicsW"):NULL;End end=avrt?(End)GetProcAddress(avrt,"AvRevertMmThreadCharacteristics"):NULL;if(begin)task=begin(L"Audio",&index);HANDLE events[]={desktopAudioStop,desktopAudioEvent};
@@ -21,3 +23,5 @@ bool32 AudioDevice::Init(){Lock();InitAudioChannels();WAVEFORMATEX f={};f.wForma
 void AudioDevice::FrameInit(){if(desktopAudioThread)return;if(desktopAudio){for(int i=0;i<6;i++)if(desktopHeaders[i].dwFlags&WHDR_DONE){Lock();ProcessAudioMixing(desktopSamples[i],2048);Unlock();desktopApplyMute(desktopSamples[i],2048);waveOutWrite(desktopAudio,&desktopHeaders[i],sizeof(WAVEHDR));}return;}if(!desktopAudio){static float silent[1470];Lock();ProcessAudioMixing(silent,1470);Unlock();desktopApplyMute(silent,1470);}}
 void AudioDevice::Release(){if(desktopAudioThread){SetEvent(desktopAudioStop);WaitForSingleObject(desktopAudioThread,INFINITE);CloseHandle(desktopAudioThread);desktopAudioThread=NULL;}Lock();if(desktopAudio){waveOutReset(desktopAudio);for(int i=0;i<6;i++)waveOutUnprepareHeader(desktopAudio,&desktopHeaders[i],sizeof(WAVEHDR));waveOutClose(desktopAudio);desktopAudio=NULL;}AudioDeviceBase::Release();Unlock();if(desktopAudioEvent)CloseHandle(desktopAudioEvent);if(desktopAudioStop)CloseHandle(desktopAudioStop);}
 extern "C" __declspec(dllexport) void Desktop_AudioStats(int*out){out[0]=InterlockedCompareExchange(&desktopAudioWrites,0,0);out[1]=InterlockedCompareExchange(&desktopAudioUnderruns,0,0);out[2]=InterlockedCompareExchange(&desktopAudioThreadID,0,0);}
+
+extern "C" __declspec(dllexport) void Desktop_TestMasterVolumeMix(float*buffer,int count){if(getenv("DESKTOP_MANIA_TEST")&&buffer&&count>0&&count<=2048)desktopApplyMute(buffer,count);}

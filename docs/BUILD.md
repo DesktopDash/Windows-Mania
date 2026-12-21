@@ -1,7 +1,6 @@
 # Build Sonic Windows Mania
 
-The source package contains the desktop adapters and patches used by version
-1.3. Retail Sonic Mania data is required separately to run it.
+The source package contains the desktop adapters and patches used by version 1.4. Retail Sonic Mania data is required separately to run it.
 
 ## Tools
 
@@ -37,3 +36,8 @@ The script applies patches and copies adapters only when it creates the initial
 checkout. For a new source revision, use a fresh checkout/build folder so old
 patches and adapters are not inadvertently reused. Preserve local work before
 moving an existing build folder.
+
+The build also produces Windows Mania Updater.exe; keep it beside the game.
+Run python Source/Test-Updater.py after building for isolated updater fixtures.
+Tests use updater-test-results in the current folder and never a real install.
+Delete or rename that test-results folder before repeating the tests.

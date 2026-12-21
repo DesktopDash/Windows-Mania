@@ -6,7 +6,7 @@ static void loadEditorFeatures(EditorAct&a){
  int objects=ReadInt8(&f);const int sizes[]={1,2,4,1,2,4,4,4,0,8,4,4};
  for(int o=0;o<objects;o++){
   uint32 hash[4];ReadBytes(&f,hash,16);int kind=editorHash(hash,"CorkscrewPath")?1:editorHash(hash,"PlaneSwitch")?2:editorHash(hash,"Water")?3:0;
-  if(!kind&&(!strcmp(a.folder,"CPZ")||!strcmp(a.folder,"GHZ"))){const char*scripts[]={"TransportTube","BreakableWall","CollapsingPlatform","ForceUnstick","InvisibleBlock","SpinBooster","ForceSpin","SpikeLog"};for(const char*script:scripts)if(editorHash(hash,script)){kind=5;break;}}
+  if(!kind&&(!strcmp(a.folder,"CPZ")||!strcmp(a.folder,"GHZ")||!strcmp(a.folder,"SPZ1")||!strcmp(a.folder,"SPZ2"))){const char*scripts[]={"TransportTube","BreakableWall","CollapsingPlatform","ForceUnstick","InvisibleBlock","SpinBooster","ForceSpin","SpikeLog","CableWarp","PathInverter"};for(const char*script:scripts)if(editorHash(hash,script)){kind=5;break;}}
   int count=ReadInt8(&f);struct Var{uint32 hash[4];int type;};std::vector<Var>vars;
   for(int v=1;v<count;v++){Var var;ReadBytes(&f,var.hash,16);var.type=ReadInt8(&f);if(var.type<0||var.type>=12){CloseFile(&f);return;}vars.push_back(var);}
   int entities=(uint16)ReadInt16(&f);
